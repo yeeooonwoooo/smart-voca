@@ -1,0 +1,12 @@
+# 개인 학습 기록 (진도, 이력, 생성된 보고서)
+data/progress.json
+data/history.jsonl
+data/reports/
+
+# 임시 파일과 파이썬 캐시
+*.tmp
+__pycache__/
+*.pyc
+
+# 비밀 정보
+.env
