@@ -140,6 +140,23 @@ class ExamView(QWidget):
         layout.addLayout(bottom)
         return page
 
+    def keyPressEvent(self, event) -> None:
+        # 엔터 처리를 한 곳에서만 한다.
+        # - 답을 낸 뒤: 다음 문항(또는 결과 화면)으로 넘어간다.
+        # - 답을 내기 전 단답형 입력창: 제출한다.
+        # 버튼과 입력창은 엔터를 받아도 이 탭까지 전달하므로 여기서 함께 처리한다.
+        session = self.session
+        is_enter = event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+        if is_enter and session:
+            if (session["answered"] or session["finished"]) and self.next_button.isVisible():
+                self._on_next_clicked()
+                return
+            focused = self.focusWidget()
+            if not session["answered"] and isinstance(focused, QLineEdit):
+                self._answer(focused.text())
+                return
+        super().keyPressEvent(event)
+
     # --- 화면 갱신 ---
 
     def refresh(self) -> None:
@@ -208,7 +225,6 @@ class ExamView(QWidget):
             answer_input.setMinimumHeight(36)
             submit = QPushButton("제출")
             submit.setMinimumHeight(36)
-            answer_input.returnPressed.connect(lambda: self._answer(answer_input.text()))
             submit.clicked.connect(lambda: self._answer(answer_input.text()))
             row = QHBoxLayout()
             row.addWidget(answer_input)
@@ -247,6 +263,8 @@ class ExamView(QWidget):
         self.next_button.setText("결과 보기" if is_last else "다음 문항")
         self.next_button.setVisible(True)
         self.stop_button.setVisible(False)
+        # 다음 버튼에 포커스를 주면 엔터 한 번으로 다음 문항으로 넘어간다
+        self.next_button.setFocus()
 
     def _on_next_clicked(self) -> None:
         session = self.session
@@ -278,6 +296,7 @@ class ExamView(QWidget):
         self.next_button.setText("처음 화면으로")
         self.next_button.setVisible(True)
         self.stop_button.setVisible(False)
+        self.next_button.setFocus()
 
     def _back_to_setup(self) -> None:
         self.session = None

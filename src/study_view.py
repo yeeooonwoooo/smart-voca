@@ -8,7 +8,16 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QLabel, QProgressBar, QPushButton, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import (
+    QHeaderView,
+    QLabel,
+    QProgressBar,
+    QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
 
 from study_rules import count_learned_on, get_daily_new_target, get_week_number, pick_new_words
 
@@ -41,6 +50,13 @@ class StudyView(QWidget):
         self.message_label.setStyleSheet("font-size: 15px; color: #374151; padding: 24px;")
         self.message_label.setWordWrap(True)
 
+        # 카드를 다 넘긴 뒤 방금 외운 단어 전체를 보여주는 목록 (다시 보기용, 기록에는 영향 없음)
+        self.review_table = QTableWidget(0, 3)
+        self.review_table.setHorizontalHeaderLabels(["영어", "뜻", "예문"])
+        self.review_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.review_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.review_table.setVisible(False)
+
         self.action_button = QPushButton()
         self.action_button.setMinimumHeight(40)
         self.action_button.clicked.connect(self._on_action)
@@ -53,6 +69,7 @@ class StudyView(QWidget):
         layout.addWidget(self.word_label)
         layout.addWidget(self.meaning_label)
         layout.addWidget(self.message_label)
+        layout.addWidget(self.review_table, 1)
         layout.addStretch(1)
         layout.addWidget(self.action_button)
 
@@ -85,10 +102,10 @@ class StudyView(QWidget):
     def _show_card(self) -> None:
         session = self.session
         if not session["words"]:
-            self._show_message("오늘 학습할 새 단어가 없습니다. 목표를 채웠거나 남은 단어가 없습니다.")
+            self._show_finished(self._today_words(), "오늘 학습할 새 단어가 없습니다. 목표를 채웠거나 남은 단어가 없습니다.")
             return
         if session["index"] >= len(session["words"]):
-            self._show_message("오늘 카드 학습을 모두 마쳤습니다.")
+            self._show_finished(self._today_words(), "오늘 카드 학습을 모두 마쳤습니다.")
             return
 
         word = session["words"][session["index"]]
@@ -96,6 +113,7 @@ class StudyView(QWidget):
         self.word_label.setText(word.english)
         self.word_label.setVisible(True)
         self.message_label.setVisible(False)
+        self.review_table.setVisible(False)
 
         if not session["flipped"]:
             self.meaning_label.setText("")
@@ -112,8 +130,28 @@ class StudyView(QWidget):
         self.meaning_label.setText("")
         self.message_label.setText(text)
         self.message_label.setVisible(True)
+        self.review_table.setVisible(False)
         self.action_button.setEnabled(False)
         self.action_button.setText("다음 카드")
+
+    def _today_words(self) -> list:
+        """오늘 처음 외운 단어 전체. 앱을 다시 켜도, 목표를 채운 뒤에도 목록이 남도록 날짜 기준으로 모은다."""
+        today = self.app.today()
+        return [word for word in self.app.book if word.learned_on == today]
+
+    def _show_finished(self, words: list, message: str) -> None:
+        """카드 학습이 끝났을 때 오늘 외운 단어 전체를 한 화면에 보여 준다."""
+        if words:
+            self._show_message(f"{message} 오늘 외운 단어 {len(words)}개입니다.")
+        else:
+            self._show_message(message)
+        self.review_table.setRowCount(len(words))
+        for row, word in enumerate(words):
+            self.review_table.setItem(row, 0, QTableWidgetItem(word.english))
+            self.review_table.setItem(row, 1, QTableWidgetItem(word.meaning_text))
+            self.review_table.setItem(row, 2, QTableWidgetItem("\n".join(word.examples)))
+        self.review_table.resizeRowsToContents()
+        self.review_table.setVisible(bool(words))
 
     def _on_action(self) -> None:
         session = self.session
