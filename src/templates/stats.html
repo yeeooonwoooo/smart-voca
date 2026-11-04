@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}통계{% endblock %}
+
+{% block content %}
+<section class="panel">
+  <div class="stat-grid">
+    <div class="stat"><span class="stat-label">학습 완료 단어</span><span id="stat-learned" class="stat-value">-</span></div>
+    <div class="stat"><span class="stat-label">목표 달성률</span><span id="stat-achievement" class="stat-value">-</span></div>
+    <div class="stat"><span class="stat-label">오늘 학습 / 목표</span><span id="stat-today" class="stat-value">-</span></div>
+    <div class="stat"><span class="stat-label">시험 정답률</span><span id="stat-quiz" class="stat-value">-</span></div>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>PDF 보고서</h2>
+  <form id="report-form" class="form-grid" method="get" action="/report">
+    <label>시작일 <input name="start" type="date" required></label>
+    <label>종료일 <input name="end" type="date" required></label>
+    <div class="actions">
+      <button type="submit" class="primary">보고서 내려받기</button>
+    </div>
+  </form>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/stats.js') }}"></script>
+{% endblock %}

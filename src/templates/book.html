@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}단어장{% endblock %}
+
+{% block content %}
+<section class="panel">
+  <p id="book-summary" class="header-line"></p>
+
+  <div class="actions">
+    <form id="book-import-form" class="inline-form">
+      <input id="book-file" name="file" type="file" accept=".csv,text/csv">
+      <button type="submit">CSV 불러오기</button>
+    </form>
+    <a class="button" href="/api/book/export">CSV로 저장</a>
+  </div>
+  <p id="book-message" class="message" hidden></p>
+  <p class="caption">CSV 열: english, meanings(여러 개면 /로 구분), example1, example2</p>
+
+  <input id="book-filter" type="search" placeholder="영어 단어 또는 뜻으로 찾기">
+
+  <table class="word-table">
+    <thead>
+      <tr><th>영어</th><th>뜻</th><th>예문</th><th>학습 완료일</th></tr>
+    </thead>
+    <tbody id="book-rows"></tbody>
+  </table>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/book.js') }}"></script>
+{% endblock %}

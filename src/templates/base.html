@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% endblock %} · 스마트 보카</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header class="topbar">
+    <h1>스마트 보카</h1>
+    <nav>
+      <a href="/" class="{{ 'active' if active == 'study' else '' }}">오늘 학습</a>
+      <a href="/quiz" class="{{ 'active' if active == 'quiz' else '' }}">시험</a>
+      <a href="/book" class="{{ 'active' if active == 'book' else '' }}">단어장</a>
+      <a href="/stats" class="{{ 'active' if active == 'stats' else '' }}">통계</a>
+    </nav>
+  </header>
+
+  <div id="review-banner" class="banner" hidden></div>
+
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+
+  <script src="{{ url_for('static', filename='js/common.js') }}"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>
