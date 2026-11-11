@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}단어장 검토{% endblock %}
+{% block content %}
+{% if request.args.get('error') %}<div class="banner-error">{{ request.args.get('error') }}</div>{% endif %}
+<section class="panel">
+  <h2>정확도 검토</h2>
+  <p class="message">검토 완료 단어만 오늘의 단어와 시험에 나옵니다. 뜻, 발음기호, 예문을 확인한 뒤 상태를 바꿔 주세요.</p>
+</section>
+
+{% for status in view.statuses %}
+<section class="panel">
+  <h2>{{ status }} ({{ view.groups[status] | length }})</h2>
+  {% if view.groups[status] %}
+  <ul class="word-list">
+    {% for word in view.groups[status] %}
+    <li class="word-item">
+      <span class="word-en">{{ word.english }}</span>
+      <span class="word-pron">{{ word.pronunciation }}</span>
+      <div class="word-meta">{{ word.meaning_text }}</div>
+      {% if word.example %}<div class="word-example">{{ word.example }}</div>{% endif %}
+      <form method="post" action="/review/status" class="actions">
+        <input type="hidden" name="english" value="{{ word.english }}">
+        {% for option in view.statuses %}
+        {% if option != status %}
+        <button type="submit" name="status" value="{{ option }}">{{ option }}로 변경</button>
+        {% endif %}
+        {% endfor %}
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="message">없음</p>
+  {% endif %}
+</section>
+{% endfor %}
+{% endblock %}

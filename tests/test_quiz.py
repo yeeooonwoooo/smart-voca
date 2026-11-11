@@ -1,125 +1,100 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# 2026-10-28 - 스마트보카 - 시험 문항 생성과 채점 테스트 (방향·유형, OX 균형, 오답 보기 규칙)
+# 2026-11-11 - 스마트보카 - 시험 문항 생성(4가지 유형), 중복 방지, 채점 테스트
 # 파일 위치: tests/test_quiz.py
 # 실행 방법: 프로젝트 루트에서 `python -m unittest discover -s tests -v`
 
 import random
-import sys
 import unittest
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-
-from quiz import (  # noqa: E402
-    DIRECTION_EN_TO_KO,
-    DIRECTION_KO_TO_EN,
-    KIND_CHOICE,
-    KIND_OX,
-    KIND_SHORT,
-    OX_FALSE,
-    OX_TRUE,
-    build_questions,
-    grade,
-)
-from word_store import Word  # noqa: E402
+from helpers import make_book  # noqa: F401  (경로 설정)
+from quiz import QTYPE_BLANK, QTYPE_EN_TO_KO, QTYPE_KO_TO_EN, QTYPE_OX, QuizError, build_quiz, grade, supports_blank
+from word_store import Word
 
 
-def make_book():
-    return [
-        Word("apple", ["사과"]),
-        Word("pear", ["배"]),
-        Word("grape", ["포도"]),
-        Word("melon", ["멜론", "참외"]),
-        Word("lemon", ["레몬"]),
-        Word("mango", ["망고"]),
-    ]
+def sample_pool(count: int) -> list[Word]:
+    words = []
+    for index in range(count):
+        english = f"word{index:03d}"
+        words.append(
+            Word(
+                english=english,
+                meanings=[f"뜻{index}", f"대체{index}"],
+                example=f"The {english} is here.",
+                review_status="검토 완료",
+                position=index,
+            )
+        )
+    return words
 
 
-class ShortAnswerTest(unittest.TestCase):
-    def test_en_to_ko_accepts_any_meaning(self):
-        book = make_book()
-        questions = build_questions(book, book[3:4], 1, DIRECTION_EN_TO_KO, KIND_SHORT, random.Random(1))
-        question = questions[0]
-        self.assertEqual(question.prompt, "melon")
-        self.assertTrue(grade(question, "참외"))
-        self.assertTrue(grade(question, "멜론"))
-        self.assertFalse(grade(question, "배"))
-
-    def test_ko_to_en_asks_for_english(self):
-        book = make_book()
-        question = build_questions(book, book[:1], 1, DIRECTION_KO_TO_EN, KIND_SHORT, random.Random(1))[0]
-        self.assertEqual(question.prompt, "사과")
-        self.assertEqual(question.accepted, ["apple"])
-        self.assertTrue(grade(question, "  Apple "))
-
-
-class ChoiceTest(unittest.TestCase):
-    def test_four_choices_include_correct_answer_once(self):
-        book = make_book()
-        questions = build_questions(book, book, 6, DIRECTION_KO_TO_EN, KIND_CHOICE, random.Random(3))
+class BuildQuizTest(unittest.TestCase):
+    def test_makes_twenty_questions_with_five_per_type(self) -> None:
+        questions = build_quiz(sample_pool(50), random.Random(1), 20)
+        self.assertEqual(len(questions), 20)
+        counts = {qtype: 0 for qtype in (QTYPE_KO_TO_EN, QTYPE_EN_TO_KO, QTYPE_OX, QTYPE_BLANK)}
         for question in questions:
-            self.assertEqual(len(question.options), 4)
-            self.assertEqual(len(set(question.options)), 4)
-            self.assertIn(question.accepted[0], question.options)
+            counts[question.qtype] += 1
+        self.assertEqual(set(counts.values()), {5})
 
-    def test_distractors_never_share_meaning_with_answer(self):
-        book = make_book()
-        questions = build_questions(book, book, 6, DIRECTION_EN_TO_KO, KIND_CHOICE, random.Random(5))
+    def test_no_word_repeats_within_one_quiz(self) -> None:
+        questions = build_quiz(sample_pool(50), random.Random(2), 20)
+        keys = [question.word_key for question in questions]
+        self.assertEqual(len(keys), len(set(keys)))
+
+    def test_ox_answers_are_balanced(self) -> None:
+        questions = build_quiz(sample_pool(50), random.Random(3), 20)
+        answers = [question.correct_answer for question in questions if question.qtype == QTYPE_OX]
+        self.assertEqual(len(answers), 5)
+        self.assertGreaterEqual(answers.count("O"), 2)
+        self.assertGreaterEqual(answers.count("X"), 2)
+
+    def test_too_few_words_is_an_error(self) -> None:
+        with self.assertRaises(QuizError):
+            build_quiz(sample_pool(19), random.Random(4), 20)
+
+    def test_blank_question_hides_the_word(self) -> None:
+        questions = build_quiz(sample_pool(50), random.Random(5), 20)
         for question in questions:
-            correct = question.accepted[0]
-            for option in question.options:
-                if option != correct:
-                    self.assertNotIn(option, correct.split(", "))
-
-    def test_small_book_reduces_option_count(self):
-        book = [Word("apple", ["사과"]), Word("pear", ["배"])]
-        question = build_questions(book, book, 1, DIRECTION_KO_TO_EN, KIND_CHOICE, random.Random(1))[0]
-        self.assertEqual(sorted(question.options), ["apple", "pear"])
-
-    def test_wrong_choice_is_graded_wrong(self):
-        book = make_book()
-        question = build_questions(book, book[:1], 1, DIRECTION_EN_TO_KO, KIND_CHOICE, random.Random(1))[0]
-        wrong = next(option for option in question.options if option != question.accepted[0])
-        self.assertFalse(grade(question, wrong))
-        self.assertTrue(grade(question, question.accepted[0]))
+            if question.qtype == QTYPE_BLANK:
+                self.assertIn("____", question.prompt)
+                self.assertNotIn(question.english, question.prompt)
 
 
-class OxTest(unittest.TestCase):
-    def test_true_and_false_pairs_are_about_half_each(self):
-        book = make_book() * 5
-        pool = book[:30]
-        questions = build_questions(book, pool, 30, DIRECTION_EN_TO_KO, KIND_OX, random.Random(7))
-        truths = sum(1 for question in questions if question.accepted == [OX_TRUE])
-        self.assertEqual(truths, 15)
+class BlankSupportTest(unittest.TestCase):
+    def test_word_must_appear_in_example(self) -> None:
+        self.assertTrue(supports_blank(Word("live", ["살다"], example="Ants live in large colonies.")))
+        # 활용형(colonies, fled)만 있으면 빈칸 문항을 만들 수 없다 (12장 점검 결과)
+        self.assertFalse(supports_blank(Word("colony", ["집단"], example="Ants live in large colonies.")))
+        self.assertFalse(supports_blank(Word("flee", ["달아나다"], example="The people fled from the fire.")))
 
-    def test_true_pair_shows_own_meaning_and_false_pair_shows_other(self):
-        book = make_book()
-        questions = build_questions(book, book, 6, DIRECTION_EN_TO_KO, KIND_OX, random.Random(2))
+    def test_match_is_whole_word_only(self) -> None:
+        self.assertFalse(supports_blank(Word("art", ["미술"], example="The artist paints.")))
+
+
+class GradeTest(unittest.TestCase):
+    def test_short_answer_ignores_case_and_spaces(self) -> None:
+        questions = build_quiz(sample_pool(50), random.Random(6), 20)
+        question = next(q for q in questions if q.qtype == QTYPE_KO_TO_EN)
+        self.assertTrue(grade(question, f"  {question.english.upper()} "))
+        self.assertFalse(grade(question, "wrong"))
+
+    def test_english_to_korean_accepts_any_meaning(self) -> None:
+        pool = sample_pool(50)
+        questions = build_quiz(pool, random.Random(7), 20)
         for question in questions:
-            if question.accepted == [OX_TRUE]:
-                self.assertIn(question.word.meaning_text, question.prompt)
-            else:
-                self.assertNotIn(question.word.meaning_text, question.prompt)
-            self.assertEqual(question.options, [OX_TRUE, OX_FALSE])
+            if question.qtype == QTYPE_EN_TO_KO:
+                word = next(w for w in pool if w.key == question.word_key)
+                self.assertTrue(grade(question, word.meanings[1]))
+                self.assertFalse(grade(question, "틀린 뜻"))
 
-    def test_ox_grading(self):
-        book = make_book()
-        questions = build_questions(book, book, 6, DIRECTION_EN_TO_KO, KIND_OX, random.Random(2))
+    def test_ox_expects_o_or_x(self) -> None:
+        questions = build_quiz(sample_pool(50), random.Random(8), 20)
         for question in questions:
-            right = question.accepted[0]
-            wrong = OX_FALSE if right == OX_TRUE else OX_TRUE
-            self.assertTrue(grade(question, right))
-            self.assertFalse(grade(question, wrong))
-
-
-class PoolTest(unittest.TestCase):
-    def test_questions_come_from_pool_only(self):
-        book = make_book()
-        pool = book[:2]
-        questions = build_questions(book, pool, 10, DIRECTION_KO_TO_EN, KIND_SHORT, random.Random(1))
-        self.assertEqual({question.word.english for question in questions}, {"apple", "pear"})
-        self.assertEqual(len(questions), 2)
+            if question.qtype == QTYPE_OX:
+                self.assertTrue(grade(question, question.correct_answer.lower()))
+                wrong = "X" if question.correct_answer == "O" else "O"
+                self.assertFalse(grade(question, wrong))
 
 
 if __name__ == "__main__":

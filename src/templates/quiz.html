@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}시험{% endblock %}
+{% block content %}
+<section class="panel" id="quiz-panel">
+  <h2 id="quiz-title">시험 준비 중</h2>
+  <div id="quiz-body"></div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+  const QUIZ_KIND = "{{ kind }}";
+</script>
+<script src="{{ url_for('static', filename='js/quiz.js') }}"></script>
+{% endblock %}
