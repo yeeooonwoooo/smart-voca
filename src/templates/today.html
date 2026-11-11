@@ -5,7 +5,7 @@
 
 <section class="panel">
   <h2>오늘의 단어 ({{ view.date }})</h2>
-  <div class="message">{{ view.count }} / {{ view.target }}개 · 단어장 순서대로, 아직 나오지 않은 검토 완료 단어</div>
+  <div class="message">{{ view.count }} / {{ view.target }}개</div>
   <div class="progress"><div style="width: {{ (view.count / view.target * 100) | round(0) }}%"></div></div>
   {% if view.message %}<p class="error">{{ view.message }}</p>{% endif %}
 
@@ -27,7 +27,7 @@
       </button>
     </form>
     <a class="button primary {{ 'disabled' if not view.daily_ready }}" href="/quiz?kind=daily" {{ 'aria-disabled=true' if not view.daily_ready }}>
-      일일 시험 시작 (20문항)
+      학습 시작 (일일 시험 20문항)
     </a>
     {% if view.daily_done %}<span class="badge done">일일 시험 완료</span>{% endif %}
   </div>

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# 2026-10-28 - 스마트보카 - 기간별 학습 이력을 PDF 보고서로 만든다 (맑은 고딕, FR-09·NFR-04)
+# 2026-10-28 - 스마트보카 - 기간별 학습 이력을 PDF 보고서로 만든다 (맑은 고딕, FR-11·NFR-04)
 # 파일 위치: src/report.py
 
 from __future__ import annotations

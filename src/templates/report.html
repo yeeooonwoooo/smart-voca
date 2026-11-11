@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}보고서{% endblock %}
+{% block content %}
+{% if error %}<div class="banner-error">{{ error }}</div>{% endif %}
+
+<section class="panel">
+  <h2>보고서 내려받기</h2>
+  <p class="message">기간 안의 공부 완료, 시험 점수, 정답률, 유형별 정답률, 틀린 단어를 PDF로 만듭니다.</p>
+  <form id="report-form" method="post" action="/report" class="form-grid">
+    <label for="start">시작일</label>
+    <input id="start" type="date" name="start" value="{{ default_start }}" required>
+    <label for="end">종료일</label>
+    <input id="end" type="date" name="end" value="{{ default_end }}" required>
+  </form>
+  <div class="actions"><button type="submit" form="report-form" class="primary">PDF 만들기</button></div>
+</section>
+{% endblock %}

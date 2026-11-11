@@ -312,9 +312,18 @@ class VocaService:
                     "total": 0,
                     "correct": 0,
                     "wrong": [],
+                    "items": [],
                 },
             )
             session["total"] += 1
+            session["items"].append(
+                {
+                    "english": record["word"],
+                    "type": record["type"],
+                    "type_label": QTYPE_LABELS.get(record["type"], record["type"]),
+                    "correct": bool(record["correct"]),
+                }
+            )
             if record["correct"]:
                 session["correct"] += 1
             else:
@@ -335,6 +344,27 @@ class VocaService:
             ]
             for day, sessions in grouped.items()
         }
+
+
+def type_accuracy(sessions: list[dict]) -> list[dict]:
+    """시험 회차들의 문항을 유형별로 모아 정답 수와 정답률을 낸다 (FR-07)."""
+    counts: dict[str, list[int]] = {qtype: [0, 0] for qtype in QTYPE_LABELS}
+    for session in sessions:
+        for item in session["items"]:
+            bucket = counts.setdefault(item["type"], [0, 0])
+            bucket[1] += 1
+            if item["correct"]:
+                bucket[0] += 1
+    return [
+        {
+            "type": qtype,
+            "label": QTYPE_LABELS.get(qtype, qtype),
+            "correct": correct,
+            "total": total,
+            "rate": round(correct * 100 / total) if total else None,
+        }
+        for qtype, (correct, total) in counts.items()
+    ]
 
 
 def word_payload(word: Word) -> dict:

@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<section class="panel">
+  <h2>{{ title }}</h2>
+  <p class="error">{{ message }}</p>
+  <p class="message">단어장을 고친 뒤 <a href="/">오늘의 단어</a>에서 다시 열어 주세요.</p>
+</section>
+{% endblock %}
