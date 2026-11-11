@@ -25,22 +25,32 @@ def make_words(count: int, reviewed: int) -> list[Word]:
     ]
 
 
-class DailyWordsTest(unittest.TestCase):
-    def test_takes_reviewed_words_in_book_order(self) -> None:
-        words = make_words(120, reviewed=120)
-        state = empty_state()
-        chosen = todays_words(state, words, {w.key: w for w in words}, date(2026, 11, 1))
-        self.assertEqual(len(chosen), DAILY_SIZE)
-        self.assertEqual([w.english for w in chosen][:3], ["w000", "w001", "w002"])
+def keys_of(words: list[Word]) -> list[str]:
+    return [word.english for word in words]
 
-    def test_next_day_continues_without_repeats(self) -> None:
+
+class DailyWordsTest(unittest.TestCase):
+    def test_first_day_takes_first_fifty_in_book_order(self) -> None:
+        # TC-02: 단어장 순서 앞에서부터 50개 (ADR-09)
+        words = make_words(120, reviewed=120)
+        chosen = todays_words(empty_state(), words, {w.key: w for w in words}, date(2026, 11, 1))
+        self.assertEqual(keys_of(chosen), [f"w{i:03d}" for i in range(DAILY_SIZE)])
+
+    def test_next_days_continue_in_order_then_stop_at_the_end(self) -> None:
         words = make_words(120, reviewed=120)
         by_key = {w.key: w for w in words}
         state = empty_state()
-        first = todays_words(state, words, by_key, date(2026, 11, 1))
+        todays_words(state, words, by_key, date(2026, 11, 1))
         second = todays_words(state, words, by_key, date(2026, 11, 2))
-        self.assertEqual(second[0].english, "w050")
-        self.assertFalse({w.key for w in first} & {w.key for w in second})
+        third = todays_words(state, words, by_key, date(2026, 11, 3))
+        self.assertEqual(keys_of(second), [f"w{i:03d}" for i in range(50, 100)])
+        self.assertEqual(keys_of(third), [f"w{i:03d}" for i in range(100, 120)])
+
+    def test_skips_words_that_are_not_reviewed(self) -> None:
+        words = make_words(10, reviewed=10)
+        reviewed_only = [word for index, word in enumerate(words) if index % 2 == 0]
+        chosen = todays_words(empty_state(), reviewed_only, {w.key: w for w in words}, date(2026, 11, 1))
+        self.assertEqual(keys_of(chosen), ["w000", "w002", "w004", "w006", "w008"])
 
     def test_same_day_returns_same_list(self) -> None:
         words = make_words(60, reviewed=60)
@@ -48,12 +58,12 @@ class DailyWordsTest(unittest.TestCase):
         state = empty_state()
         first = todays_words(state, words, by_key, date(2026, 11, 1))
         again = todays_words(state, words, by_key, date(2026, 11, 1))
-        self.assertEqual([w.english for w in first], [w.english for w in again])
+        self.assertEqual(keys_of(first), keys_of(again))
 
     def test_fewer_reviewed_words_gives_partial_list(self) -> None:
         words = make_words(120, reviewed=30)
-        state = empty_state()
-        chosen = todays_words(state, [w for w in words if w.is_reviewed], {w.key: w for w in words}, date(2026, 11, 1))
+        reviewed = [word for word in words if word.is_reviewed]
+        chosen = todays_words(empty_state(), reviewed, {w.key: w for w in words}, date(2026, 11, 1))
         self.assertEqual(len(chosen), 30)
 
     def test_no_reviewed_words_gives_empty_list(self) -> None:
@@ -68,9 +78,10 @@ class DailyWordsTest(unittest.TestCase):
         state = empty_state()
         todays_words(state, words, by_key, date(2026, 11, 1))
         second = todays_words(state, words, by_key, date(2026, 11, 2))
+        self.assertEqual(len(second), 10)
+        # 60개를 다 쓴 뒤 세 번째 날은 처음부터 다시 고른다
         third = todays_words(state, words, by_key, date(2026, 11, 3))
-        self.assertEqual(second[0].english, "w050")
-        self.assertEqual(third[0].english, "w000")
+        self.assertEqual(keys_of(third), [f"w{i:03d}" for i in range(DAILY_SIZE)])
 
 
 class WeeklyTest(unittest.TestCase):

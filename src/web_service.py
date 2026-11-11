@@ -70,7 +70,7 @@ class VocaService:
         weekly_pending = weekly_today is not None and KIND_WEEKLY not in record["quiz_done"]
         message = ""
         if not reviewed:
-            message = "검토 완료 단어가 아직 없습니다. 단어장 검토 화면에서 단어를 검토해 주세요."
+            message = "검토 완료 단어가 없습니다. data/books/주요영단어2000.csv의 review_status 열을 '검토 완료'로 바꾼 뒤 다시 열어 주세요."
         elif not todays:
             message = "오늘 보여 줄 단어가 없습니다."
         return {
@@ -305,7 +305,14 @@ class VocaService:
             day_group = grouped.setdefault(record["date"], {})
             session = day_group.setdefault(
                 record["session"],
-                {"session": record["session"], "date": record["date"], "kind": record["kind"], "total": 0, "correct": 0, "wrong": []},
+                {
+                    "session": record["session"],
+                    "date": record["date"],
+                    "kind": record["kind"],
+                    "total": 0,
+                    "correct": 0,
+                    "wrong": [],
+                },
             )
             session["total"] += 1
             if record["correct"]:
