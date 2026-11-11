@@ -1,56 +1,14 @@
 {% extends "base.html" %}
 {% block title %}시험{% endblock %}
-
 {% block content %}
-<section id="quiz-setup" class="panel">
-  <form id="quiz-form" class="form-grid">
-    <label>시험 방향
-      <select name="direction">
-        <option value="ko2en">한→영 (뜻을 보고 영어를 답함)</option>
-        <option value="en2ko">영→한 (영어를 보고 뜻을 답함)</option>
-      </select>
-    </label>
-    <label>문항 유형
-      <select name="kind">
-        <option value="short">단답형</option>
-        <option value="choice">4지선다형</option>
-        <option value="ox">OX형</option>
-      </select>
-    </label>
-    <label>문항 수
-      <input name="count" type="number" min="1" max="500" value="20">
-    </label>
-    <label>출제 범위
-      <select name="scope">
-        <option value="learned">학습 완료 단어</option>
-        <option value="all">전체 단어</option>
-      </select>
-    </label>
-    <p id="quiz-pool" class="caption"></p>
-    <div class="actions">
-      <button type="submit" class="primary">시험 시작</button>
-    </div>
-  </form>
-  <p id="quiz-setup-error" class="error" hidden></p>
-</section>
-
-<section id="quiz-run" class="panel" hidden>
-  <p id="quiz-caption" class="caption"></p>
-  <div class="card">
-    <p id="quiz-prompt" class="card-word"></p>
-  </div>
-
-  <div id="quiz-answers" class="answers"></div>
-
-  <p id="quiz-feedback" class="feedback"></p>
-
-  <div class="actions">
-    <button id="quiz-stop" type="button">시험 중단</button>
-    <button id="quiz-next" type="button" class="primary" hidden></button>
-  </div>
+<section class="panel" id="quiz-panel">
+  <h2 id="quiz-title">시험 준비 중</h2>
+  <div id="quiz-body"></div>
 </section>
 {% endblock %}
-
 {% block scripts %}
+<script>
+  const QUIZ_KIND = "{{ kind }}";
+</script>
 <script src="{{ url_for('static', filename='js/quiz.js') }}"></script>
 {% endblock %}

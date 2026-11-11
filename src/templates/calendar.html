@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}캘린더{% endblock %}
+{% block content %}
+<section class="panel">
+  <h2>{{ view.year }}년 {{ view.month }}월</h2>
+  <div class="actions">
+    {% set prev_month = view.month - 1 %}{% set prev_year = view.year %}
+    {% if prev_month == 0 %}{% set prev_month = 12 %}{% set prev_year = view.year - 1 %}{% endif %}
+    {% set next_month = view.month + 1 %}{% set next_year = view.year %}
+    {% if next_month == 13 %}{% set next_month = 1 %}{% set next_year = view.year + 1 %}{% endif %}
+    <a class="button" href="/calendar?year={{ prev_year }}&month={{ prev_month }}">이전 달</a>
+    <a class="button" href="/calendar?year={{ next_year }}&month={{ next_month }}">다음 달</a>
+    <span class="message">● 공부 완료 · ✓ 시험 완료 · ✗ 틀린 문항 수</span>
+  </div>
+  <table class="calendar">
+    <tr><th>일</th><th>월</th><th>화</th><th>수</th><th>목</th><th>금</th><th>토</th></tr>
+    {% for week in view.weeks %}
+    <tr>
+      {% for cell in week %}
+      <td class="{{ 'outside' if not cell.in_month else '' }} {{ 'today' if cell.date == today else '' }}">
+        <a href="/calendar/{{ cell.date }}">
+          <span class="day-number">{{ cell.day }}</span>
+          {% if cell.study_done %}<span class="mark study">●</span>{% endif %}
+          {% if cell.quiz_kinds %}<span class="mark quiz">✓ {{ cell.quiz_kinds | join(', ') }}</span>{% endif %}
+          {% if cell.wrong_count %}<span class="mark wrong">✗ {{ cell.wrong_count }}</span>{% endif %}
+        </a>
+      </td>
+      {% endfor %}
+    </tr>
+    {% endfor %}
+  </table>
+</section>
+{% endblock %}

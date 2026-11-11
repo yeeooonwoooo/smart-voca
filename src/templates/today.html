@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}오늘의 단어{% endblock %}
+{% block content %}
+{% if error %}<div class="banner-error">{{ error }}</div>{% endif %}
+
+<section class="panel">
+  <h2>오늘의 단어 ({{ view.date }})</h2>
+  <div class="message">{{ view.count }} / {{ view.target }}개 · 단어장 순서대로, 아직 나오지 않은 검토 완료 단어</div>
+  <div class="progress"><div style="width: {{ (view.count / view.target * 100) | round(0) }}%"></div></div>
+  {% if view.message %}<p class="error">{{ view.message }}</p>{% endif %}
+
+  <ul class="word-list">
+    {% for word in view.words %}
+    <li class="word-item">
+      <span class="word-en">{{ word.english }}</span>
+      <span class="word-pron">{{ word.pronunciation }}</span>
+      <div class="word-meta">{{ word.meaning_text }}</div>
+      {% if word.example %}<div class="word-example">{{ word.example }}</div>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+
+  <div class="actions">
+    <form method="post" action="/today/study-done">
+      <button type="submit" {{ 'disabled' if not view.words or view.study_done }}>
+        {{ '공부 완료됨' if view.study_done else '공부 완료' }}
+      </button>
+    </form>
+    <a class="button primary {{ 'disabled' if not view.daily_ready }}" href="/quiz?kind=daily" {{ 'aria-disabled=true' if not view.daily_ready }}>
+      일일 시험 시작 (20문항)
+    </a>
+    {% if view.daily_done %}<span class="badge done">일일 시험 완료</span>{% endif %}
+  </div>
+</section>
+
+{% if view.weekly_pending %}
+<section class="panel">
+  <h2>주간 시험</h2>
+  <p class="message">오늘이 주간 시험 날입니다. 직전 7일 단어에서 20문항을 냅니다.</p>
+  {% if view.weekly_ready %}
+  <a class="button primary" href="/quiz?kind=weekly">주간 시험 시작 (20문항)</a>
+  {% else %}
+  <p class="error">직전 7일 단어가 20개보다 적어서 아직 열 수 없습니다.</p>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

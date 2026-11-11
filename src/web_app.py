@@ -1,29 +1,27 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# 2026-11-04 - 스마트보카 - Flask 웹 앱 (화면 라우트와 JSON API, 단어장 업로드·다운로드, 보고서 내려받기)
+# 2026-11-11 - 스마트보카 - Flask 웹 앱 (화면 라우트와 JSON API)
 # 파일 위치: src/web_app.py
 # 실행 방법: 프로젝트 루트에서 `python src/web_app.py` 후 브라우저에서 http://127.0.0.1:5000 접속
 
 from __future__ import annotations
 
-import io
-import os
-import tempfile
 import threading
 import webbrowser
 from datetime import date
 from pathlib import Path
+from typing import Callable
 
-from flask import Flask, jsonify, render_template, request, send_file
+from flask import Flask, abort, jsonify, redirect, render_template, request, send_file, url_for
 from werkzeug.exceptions import HTTPException
 
 from report import ReportError
-from web_service import QuizError, VocaService
+from web_service import ServiceError, VocaService, week_range
 from word_store import WordFileError
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = PROJECT_ROOT / "data"
-DEFAULT_BOOK_PATH = DATA_DIR / "books" / "주요영단어2000.csv"
+BOOK_PATH = DATA_DIR / "books" / "주요영단어2000.csv"
 PROGRESS_PATH = DATA_DIR / "progress.json"
 HISTORY_PATH = DATA_DIR / "history.jsonl"
 REPORT_DIR = DATA_DIR / "reports"
@@ -31,177 +29,145 @@ HOST = "127.0.0.1"
 PORT = 5000
 
 
-def create_app(service: VocaService | None = None) -> Flask:
+def create_app(service: VocaService | None = None, today_fn: Callable[[], date] = date.today) -> Flask:
     app = Flask(__name__)
-    voca = service or VocaService(DEFAULT_BOOK_PATH, PROGRESS_PATH, HISTORY_PATH, REPORT_DIR)
-    # 한 사람이 한 PC에서 쓰는 앱이지만, 여러 요청이 동시에 진도를 쓰지 않도록 한 줄로 세운다
+    voca = service or VocaService(BOOK_PATH, PROGRESS_PATH, HISTORY_PATH, REPORT_DIR)
+    # 한 사람이 쓰는 앱이지만, 여러 요청이 진도 파일을 동시에 쓰지 않도록 한 줄로 세운다
     lock = threading.Lock()
+
+    def today() -> date:
+        return today_fn()
 
     # --- 화면 ---
 
     @app.get("/")
-    def study_page():
-        return render_template("study.html", active="study")
+    def today_page():
+        with lock:
+            view = voca.today_view(today())
+        return render_template("today.html", active="today", view=view, error=request.args.get("error", ""))
+
+    @app.post("/today/study-done")
+    def study_done():
+        with lock:
+            try:
+                voca.mark_study_done(today())
+            except ServiceError as error:
+                return redirect(url_for("today_page", error=str(error)))
+        return redirect(url_for("today_page"))
 
     @app.get("/quiz")
     def quiz_page():
-        return render_template("quiz.html", active="quiz")
+        kind = request.args.get("kind", "daily")
+        if kind not in ("daily", "weekly"):
+            abort(404)
+        return render_template("quiz.html", active="today", kind=kind)
 
-    @app.get("/book")
-    def book_page():
-        return render_template("book.html", active="book")
+    @app.get("/calendar")
+    def calendar_page():
+        now = today()
+        year = request.args.get("year", type=int) or now.year
+        month = request.args.get("month", type=int) or now.month
+        if not 1 <= month <= 12:
+            abort(404)
+        with lock:
+            view = voca.calendar_month(year, month)
+        return render_template("calendar.html", active="calendar", view=view, today=now.isoformat())
+
+    @app.get("/calendar/<day_text>")
+    def calendar_day_page(day_text: str):
+        try:
+            day = date.fromisoformat(day_text)
+        except ValueError:
+            abort(404)
+        with lock:
+            detail = voca.day_detail(day)
+        return render_template("day.html", active="calendar", detail=detail)
+
+    @app.get("/results")
+    def results_page():
+        with lock:
+            sessions = voca.results()
+        start, end = week_range(today())
+        return render_template(
+            "results.html",
+            active="results",
+            sessions=sessions,
+            default_start=start.isoformat(),
+            default_end=end.isoformat(),
+            error=request.args.get("error", ""),
+        )
 
     @app.get("/stats")
     def stats_page():
-        return render_template("stats.html", active="stats")
-
-    # --- 상태와 오늘 학습 ---
-
-    @app.get("/api/state")
-    def get_state():
         with lock:
-            return jsonify(voca.state())
+            view = voca.stats(today())
+        return render_template("stats.html", active="stats", view=view)
 
-    @app.get("/api/study/card")
-    def get_study_card():
+    @app.get("/review")
+    def review_page():
         with lock:
-            return jsonify(voca.study_card())
+            view = voca.review_list()
+        return render_template("review.html", active="review", view=view)
 
-    @app.post("/api/study/flip")
-    def flip_study_card():
+    @app.post("/review/status")
+    def review_status():
+        english = request.form.get("english", "")
+        status = request.form.get("status", "")
         with lock:
-            return jsonify(voca.study_flip())
+            try:
+                voca.set_review_status(english, status)
+            except (ServiceError, WordFileError) as error:
+                return redirect(url_for("review_page", error=str(error)))
+        return redirect(url_for("review_page"))
 
-    @app.post("/api/study/next")
-    def next_study_card():
-        with lock:
-            return jsonify(voca.study_next())
-
-    # --- 시험 ---
-
-    @app.post("/api/quiz")
-    def start_quiz():
-        body = request.get_json(silent=True) or {}
-        count = _parse_count(body.get("count"))
-        with lock:
-            return jsonify(
-                voca.start_quiz(
-                    direction=str(body.get("direction", "")),
-                    kind=str(body.get("kind", "")),
-                    count=count,
-                    scope=str(body.get("scope", "")),
-                )
-            )
-
-    @app.post("/api/quiz/<quiz_id>/answer")
-    def answer_quiz(quiz_id: str):
-        body = request.get_json(silent=True) or {}
-        index = body.get("index")
-        if not isinstance(index, int):
-            raise QuizError("문항 번호가 올바르지 않습니다.")
-        with lock:
-            return jsonify(voca.answer_quiz(quiz_id, index, str(body.get("answer", ""))))
-
-    @app.post("/api/quiz/<quiz_id>/finish")
-    def finish_quiz(quiz_id: str):
-        with lock:
-            return jsonify(voca.finish_quiz(quiz_id))
-
-    # --- 단어장 ---
-
-    @app.get("/api/book")
-    def get_book():
-        with lock:
-            return jsonify(voca.book_summary())
-
-    @app.post("/api/book/import")
-    def import_book():
-        uploaded = request.files.get("file")
-        if uploaded is None or not uploaded.filename:
-            raise WordFileError("불러올 CSV 파일을 고르세요.")
-        temp_path = _save_temp_csv(uploaded)
+    @app.post("/report")
+    def report_download():
         try:
-            with lock:
-                voca.import_book(temp_path, uploaded.filename)
-                return jsonify(voca.book_summary())
-        finally:
-            os.remove(temp_path)
-
-    @app.get("/api/book/export")
-    def export_book():
-        # Windows에서는 열린 임시 파일을 지울 수 없으므로 내용을 메모리에 옮긴 뒤 바로 지운다
-        temp_path = _make_temp_path()
-        try:
-            with lock:
-                voca.export_book(temp_path)
-            csv_bytes = temp_path.read_bytes()
-        finally:
-            os.remove(temp_path)
-        return send_file(
-            io.BytesIO(csv_bytes), as_attachment=True, download_name="내단어장.csv", mimetype="text/csv"
-        )
-
-    # --- 통계와 보고서 ---
-
-    @app.get("/api/stats")
-    def get_stats():
+            start = date.fromisoformat(request.form.get("start", ""))
+            end = date.fromisoformat(request.form.get("end", ""))
+        except ValueError:
+            return redirect(url_for("results_page", error="날짜 형식이 올바르지 않습니다."))
         with lock:
-            return jsonify(voca.stats())
+            try:
+                path = voca.make_report(start, end)
+            except (ServiceError, ReportError) as error:
+                return redirect(url_for("results_page", error=str(error)))
+        return send_file(path, as_attachment=True, download_name=path.name, mimetype="application/pdf")
 
-    @app.get("/report")
-    def download_report():
-        start = _parse_date(request.args.get("start"), "시작일")
-        end = _parse_date(request.args.get("end"), "종료일")
+    # --- JSON API (시험 진행용) ---
+
+    @app.post("/api/quiz/start")
+    def api_quiz_start():
+        body = request.get_json(silent=True) or {}
         with lock:
-            output = voca.make_report(start, end)
-        return send_file(output, as_attachment=True, download_name=output.name, mimetype="application/pdf")
+            try:
+                return jsonify(voca.start_quiz(body.get("kind", "daily"), today()))
+            except ServiceError as error:
+                return jsonify({"error": str(error)}), 400
 
-    # --- 오류 응답 ---
-
-    @app.errorhandler(QuizError)
-    @app.errorhandler(WordFileError)
-    @app.errorhandler(ValueError)
-    def handle_input_error(error: Exception):
-        return jsonify(error=str(error)), 400
-
-    @app.errorhandler(ReportError)
-    def handle_report_error(error: ReportError):
-        return jsonify(error=str(error)), 500
+    @app.post("/api/quiz/answer")
+    def api_quiz_answer():
+        body = request.get_json(silent=True) or {}
+        with lock:
+            try:
+                return jsonify(voca.answer_quiz(str(body.get("session", "")), str(body.get("answer", ""))))
+            except ServiceError as error:
+                return jsonify({"error": str(error)}), 400
 
     @app.errorhandler(HTTPException)
     def handle_http_error(error: HTTPException):
-        return jsonify(error=error.description), error.code or 500
+        if request.path.startswith("/api/"):
+            return jsonify({"error": error.description}), error.code
+        return error
 
     return app
 
 
-def _parse_count(value) -> int:
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        raise QuizError("문항 수는 숫자로 입력하세요.")
-
-
-def _parse_date(text: str | None, label: str) -> date:
-    try:
-        return date.fromisoformat(text or "")
-    except ValueError:
-        raise ValueError(f"{label}을 YYYY-MM-DD 형식으로 고르세요.")
-
-
-def _make_temp_path() -> Path:
-    file_descriptor, temp_name = tempfile.mkstemp(suffix=".csv")
-    os.close(file_descriptor)
-    return Path(temp_name)
-
-
-def _save_temp_csv(uploaded) -> Path:
-    temp_path = _make_temp_path()
-    uploaded.save(str(temp_path))
-    return temp_path
+def main() -> None:
+    app = create_app()
+    threading.Timer(1.0, lambda: webbrowser.open(f"http://{HOST}:{PORT}")).start()
+    app.run(host=HOST, port=PORT, debug=False)
 
 
 if __name__ == "__main__":
-    flask_app = create_app()
-    webbrowser.open(f"http://{HOST}:{PORT}")
-    flask_app.run(host=HOST, port=PORT, debug=False)
+    main()

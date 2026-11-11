@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}{{ detail.date }}{% endblock %}
+{% block content %}
+<section class="panel">
+  <h2>{{ detail.date }}</h2>
+  <p>
+    공부 완료: {% if detail.study_done %}<span class="badge done">완료</span>{% else %}아직 아님{% endif %}
+  </p>
+</section>
+
+<section class="panel">
+  <h2>오늘의 단어 ({{ detail.words | length }}개)</h2>
+  {% if detail.words %}
+  <ul class="word-list">
+    {% for word in detail.words %}
+    <li class="word-item">
+      <span class="word-en">{{ word.english }}</span>
+      <span class="word-pron">{{ word.pronunciation }}</span>
+      <div class="word-meta">{{ word.meaning_text }}</div>
+      {% if word.example %}<div class="word-example">{{ word.example }}</div>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="message">이 날의 단어 기록이 없습니다.</p>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <h2>이 날의 시험과 틀린 단어</h2>
+  {% if not detail.sessions %}
+  <p class="message">이 날 완료한 시험이 없습니다.</p>
+  {% endif %}
+  {% for session in detail.sessions %}
+  <h3>{{ session.kind_label }} · {{ session.correct }}/{{ session.total }}</h3>
+  {% if session.wrong %}
+  <table>
+    <tr><th>영어</th><th>문항 유형</th><th>문제</th><th>내 답</th><th>정답</th></tr>
+    {% for item in session.wrong %}
+    <tr>
+      <td>{{ item.english }}</td>
+      <td>{{ item.type_label }}</td>
+      <td>{{ item.prompt }}</td>
+      <td>{{ item.user_answer or '(빈 답)' }}</td>
+      <td>{{ item.correct_answer }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="message">이 시험에서 틀린 문항이 없습니다.</p>
+  {% endif %}
+  {% endfor %}
+</section>
+{% endblock %}

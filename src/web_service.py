@@ -1,346 +1,361 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# 2026-11-04 - 스마트보카 - 웹 서비스 로직 (단어장·진도·이력 상태, 오늘 학습 카드, 시험 흐름, 통계, 보고서). 화면과 무관
+# 2026-11-11 - 스마트보카 - 웹 화면이 쓰는 업무 로직 (오늘의 단어, 공부 완료, 일일·주간 시험, 캘린더, 결과, 현황, 보고서)
 # 파일 위치: src/web_service.py
 
 from __future__ import annotations
 
+import calendar
 import random
 import uuid
-from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
-from typing import Callable
 
+from daily import DAILY_SIZE, QUIZ_SIZE, next_weekly_date, todays_words, weekly_due_date, weekly_pool
 from history_store import EVENT_QUIZ, EVENT_STUDY, append_history, filter_period, read_history
-from quiz import (
-    DIRECTION_EN_TO_KO,
-    DIRECTION_KO_TO_EN,
-    DIRECTION_LABELS,
-    KIND_CHOICE,
-    KIND_LABELS,
-    KIND_OX,
-    KIND_SHORT,
-    Question,
-    build_questions,
-    grade,
-)
+from progress_store import day_record, get_day, read_state, write_state
+from quiz import QTYPE_LABELS, Question, QuizError, build_quiz, grade
 from report import build_report
-from study_rules import (
-    count_learned,
-    count_learned_on,
-    find_review_due_words,
-    get_daily_new_target,
-    get_week_number,
-    mark_learned,
-    pick_new_words,
-)
-from word_store import (
-    Progress,
-    Word,
-    apply_progress,
-    load_word_csv,
-    read_progress,
-    save_word_csv,
-    sync_progress,
-    write_progress,
-)
+from word_store import REVIEW_STATUSES, STATUS_REVIEWED, Word, load_word_csv, update_review_status
 
-SCOPE_LEARNED = "learned"
-SCOPE_ALL = "all"
-DIRECTIONS = (DIRECTION_KO_TO_EN, DIRECTION_EN_TO_KO)
-KINDS = (KIND_SHORT, KIND_CHOICE, KIND_OX)
-MAX_QUESTION_COUNT = 500
+KIND_DAILY = "daily"
+KIND_WEEKLY = "weekly"
+KIND_LABELS = {KIND_DAILY: "일일 시험", KIND_WEEKLY: "주간 시험"}
+RECENT_RESULT_COUNT = 3
 
 
-class QuizError(ValueError):
-    """시험을 시작하거나 답할 수 없는 조건. 메시지를 그대로 화면에 보여 준다."""
-
-
-@dataclass
-class StudySession:
-    """오늘 카드 학습 상태. 같은 날에는 카드 순서를 유지하고, 날이 바뀌면 새로 고른다."""
-
-    day: date
-    words: list[Word]
-    index: int = 0
-    flipped: bool = False
-
-
-@dataclass
-class QuizSession:
-    """진행 중인 시험. 정답은 서버에만 두고, 답할 때마다 채점 결과를 돌려준다."""
-
-    quiz_id: str
-    questions: list[Question]
-    answered: dict[int, bool] = field(default_factory=dict)
+class ServiceError(ValueError):
+    """화면에 그대로 보여 줄 수 있는 업무 오류."""
 
 
 class VocaService:
-    """단어장, 진도, 이력을 들고 있는 서비스. 웹 라우트는 이 클래스만 호출한다."""
-
     def __init__(
         self,
         book_path: Path,
         progress_path: Path,
         history_path: Path,
         report_dir: Path,
-        today_provider: Callable[[], date] = date.today,
-    ):
+        rng: random.Random | None = None,
+    ) -> None:
+        self.book_path = book_path
         self.progress_path = progress_path
         self.history_path = history_path
         self.report_dir = report_dir
-        self._today_provider = today_provider
-        self.book_name = book_path.name
-        self.book: list[Word] = load_word_csv(book_path)
+        self.rng = rng or random.Random()
+        self._sessions: dict[str, dict] = {}
 
-        self.progress: Progress = read_progress(progress_path, self.today())
-        apply_progress(self.book, self.progress)
-        if not progress_path.exists():
-            write_progress(progress_path, self.progress)
+    # --- 단어장과 상태 읽기 ---
 
-        self.study_session: StudySession | None = None
-        self.quiz_sessions: dict[str, QuizSession] = {}
+    def load_words(self) -> list[Word]:
+        return load_word_csv(self.book_path)
 
-    # --- 공통 ---
+    def _context(self) -> tuple[list[Word], list[Word], dict[str, Word], dict]:
+        words = self.load_words()
+        reviewed = [word for word in words if word.is_reviewed]
+        by_key = {word.key: word for word in words}
+        state = read_state(self.progress_path)
+        return words, reviewed, by_key, state
 
-    def today(self) -> date:
-        return self._today_provider()
+    def _save(self, state: dict) -> None:
+        write_state(self.progress_path, state)
 
-    def state(self) -> dict:
-        """화면 상단에 쓰는 요약 (주차, 목표, 오늘 학습 수, 복습 대상)."""
-        today = self.today()
-        week = get_week_number(self.progress.start_date, today)
-        review_words = find_review_due_words(self.book, today)
+    # --- 오늘의 단어 ---
+
+    def today_view(self, today: date) -> dict:
+        words, reviewed, by_key, state = self._context()
+        todays = todays_words(state, reviewed, by_key, today)
+        self._save(state)
+        record = get_day(state, today) or {"words": [], "study_done": False, "quiz_done": []}
+        weekly_today = weekly_due_date(state, today)
+        weekly_pending = weekly_today is not None and KIND_WEEKLY not in record["quiz_done"]
+        message = ""
+        if not reviewed:
+            message = "검토 완료 단어가 아직 없습니다. 단어장 검토 화면에서 단어를 검토해 주세요."
+        elif not todays:
+            message = "오늘 보여 줄 단어가 없습니다."
         return {
-            "week": week,
-            "target": get_daily_new_target(week),
-            "learned_today": count_learned_on(self.book, today),
-            "learned_total": count_learned(self.book),
-            "total": len(self.book),
-            "review_count": len(review_words),
-            "review_words": [word.english for word in review_words],
-        }
-
-    # --- 오늘 학습 (FR-03, FR-07) ---
-
-    def study_card(self) -> dict:
-        return self._card_payload(self._ensure_study_session())
-
-    def study_flip(self) -> dict:
-        """카드를 뒤집는다. 뜻을 처음 보는 순간 학습 완료로 기록한다."""
-        session = self._ensure_study_session()
-        if session.index < len(session.words) and not session.flipped:
-            self._record_study(session.words[session.index])
-            session.flipped = True
-        return self._card_payload(session)
-
-    def study_next(self) -> dict:
-        session = self._ensure_study_session()
-        if session.index < len(session.words) and session.flipped:
-            session.index += 1
-            session.flipped = False
-        return self._card_payload(session)
-
-    def _ensure_study_session(self) -> StudySession:
-        today = self.today()
-        if self.study_session is None or self.study_session.day != today:
-            target = get_daily_new_target(get_week_number(self.progress.start_date, today))
-            remaining = max(target - count_learned_on(self.book, today), 0)
-            self.study_session = StudySession(day=today, words=pick_new_words(self.book, remaining))
-        return self.study_session
-
-    def reset_study_session(self) -> None:
-        """단어장이 바뀌면 다음 요청 때 카드를 다시 고른다."""
-        self.study_session = None
-
-    def _card_payload(self, session: StudySession) -> dict:
-        if not session.words:
-            return self._finished_payload("empty", "오늘 학습할 새 단어가 없습니다. 목표를 채웠거나 남은 단어가 없습니다.")
-        if session.index >= len(session.words):
-            return self._finished_payload("done", "오늘 카드 학습을 모두 마쳤습니다.")
-
-        word = session.words[session.index]
-        payload = {
-            "status": "card",
-            "caption": f"카드 {session.index + 1} / {len(session.words)}",
-            "english": word.english,
-            "flipped": session.flipped,
-        }
-        if session.flipped:
-            payload["meaning"] = word.meaning_text
-            payload["examples"] = word.examples
-        return payload
-
-    def _finished_payload(self, status: str, message: str) -> dict:
-        """카드 학습이 끝났을 때 오늘 외운 단어 전체를 한 번에 보여 준다 (다시 보기, 기록에 영향 없음)."""
-        today = self.today()
-        today_words = [word for word in self.book if word.learned_on == today]
-        if today_words:
-            message = f"{message} 오늘 외운 단어 {len(today_words)}개입니다."
-        return {
-            "status": status,
+            "date": today.isoformat(),
+            "words": [word_payload(word) for word in todays],
+            "count": len(todays),
+            "target": DAILY_SIZE,
+            "study_done": bool(record["study_done"]),
+            "daily_done": KIND_DAILY in record["quiz_done"],
+            "daily_ready": len(todays) >= QUIZ_SIZE and KIND_DAILY not in record["quiz_done"],
+            "weekly_pending": weekly_pending,
+            "weekly_ready": weekly_pending and self._weekly_pool_size(state, by_key, today) >= QUIZ_SIZE,
             "message": message,
-            "today_words": [_word_payload(word) for word in today_words],
         }
 
-    def _record_study(self, word: Word) -> None:
-        today = self.today()
-        mark_learned(word, today)
-        self._save_progress()
-        append_history(self.history_path, {"date": today.isoformat(), "event": EVENT_STUDY, "word": word.english})
+    def mark_study_done(self, today: date) -> None:
+        words, reviewed, by_key, state = self._context()
+        todays = todays_words(state, reviewed, by_key, today)
+        if not todays:
+            raise ServiceError("오늘 보여 줄 단어가 없어서 공부 완료를 기록할 수 없습니다.")
+        record = day_record(state, today)
+        if record["study_done"]:
+            self._save(state)
+            return
+        record["study_done"] = True
+        self._save(state)
+        for word in todays:
+            append_history(self.history_path, {"event": EVENT_STUDY, "date": today.isoformat(), "word": word.english})
 
-    # --- 시험 (FR-04~06) ---
+    # --- 시험 ---
 
-    def start_quiz(self, direction: str, kind: str, count: int, scope: str) -> dict:
-        if direction not in DIRECTIONS:
-            raise QuizError("시험 방향을 다시 골라 주세요.")
-        if kind not in KINDS:
-            raise QuizError("문항 유형을 다시 골라 주세요.")
-        if scope not in (SCOPE_LEARNED, SCOPE_ALL):
-            raise QuizError("출제 범위를 다시 골라 주세요.")
-        if not 1 <= count <= MAX_QUESTION_COUNT:
-            raise QuizError(f"문항 수는 1~{MAX_QUESTION_COUNT} 사이로 입력하세요.")
+    def start_quiz(self, kind: str, today: date) -> dict:
+        if kind not in KIND_LABELS:
+            raise ServiceError("시험 종류가 올바르지 않습니다.")
+        words, reviewed, by_key, state = self._context()
+        todays = todays_words(state, reviewed, by_key, today)
+        record = day_record(state, today)
 
-        pool = self.book if scope == SCOPE_ALL else [word for word in self.book if word.is_learned]
-        if not pool:
-            raise QuizError("출제할 단어가 없습니다. 학습 완료 단어가 없으면 '전체 단어'로 골라 주세요.")
-        if kind in (KIND_CHOICE, KIND_OX) and len(self.book) < 2:
-            raise QuizError("보기형 문항은 단어장에 단어가 2개 이상 있어야 합니다.")
+        if kind == KIND_DAILY:
+            if KIND_DAILY in record["quiz_done"]:
+                raise ServiceError("오늘 일일 시험은 이미 완료했습니다.")
+            if len(todays) < QUIZ_SIZE:
+                raise ServiceError(f"오늘 단어가 {QUIZ_SIZE}개보다 적어서 일일 시험을 열 수 없습니다.")
+            pool = todays
+        else:
+            if weekly_due_date(state, today) is None:
+                raise ServiceError("오늘은 주간 시험 날이 아닙니다.")
+            if KIND_WEEKLY in record["quiz_done"]:
+                raise ServiceError("오늘 주간 시험은 이미 완료했습니다.")
+            pool = weekly_pool(state, by_key, today)
+            if len(pool) < QUIZ_SIZE:
+                raise ServiceError(f"주간 시험 풀의 단어가 {QUIZ_SIZE}개보다 적어서 열 수 없습니다.")
 
-        questions = build_questions(self.book, pool, count, direction, kind)
-        session = QuizSession(quiz_id=uuid.uuid4().hex, questions=questions)
-        self.quiz_sessions[session.quiz_id] = session
+        self._save(state)
+        try:
+            questions = build_quiz(pool, self.rng, QUIZ_SIZE)
+        except QuizError as error:
+            raise ServiceError(str(error)) from error
+
+        session_id = uuid.uuid4().hex
+        self._sessions[session_id] = {
+            "kind": kind,
+            "date": today,
+            "questions": questions,
+            "index": 0,
+            "wrong": [],
+        }
         return {
-            "quiz_id": session.quiz_id,
-            "requested": count,
-            "total": len(questions),
-            "direction_label": DIRECTION_LABELS[direction],
+            "session": session_id,
+            "kind": kind,
             "kind_label": KIND_LABELS[kind],
-            "questions": [_question_payload(index, question) for index, question in enumerate(questions)],
+            "total": len(questions),
+            "index": 0,
+            "question": question_payload(questions[0], 0, len(questions)),
         }
 
-    def answer_quiz(self, quiz_id: str, index: int, user_answer: str) -> dict:
-        session = self._get_quiz(quiz_id)
-        if not 0 <= index < len(session.questions):
-            raise QuizError("잘못된 문항 번호입니다.")
-        if index in session.answered:
-            raise QuizError("이미 답한 문항입니다.")
-
-        question = session.questions[index]
-        if question.kind == KIND_SHORT and not user_answer.strip():
-            raise QuizError("답을 입력하세요.")
-
-        correct = grade(question, user_answer)
-        self._record_quiz(question, quiz_id, user_answer, correct)
-        session.answered[index] = correct
-        return {"correct": correct, "accepted": question.accepted}
-
-    def finish_quiz(self, quiz_id: str) -> dict:
-        session = self._get_quiz(quiz_id)
-        del self.quiz_sessions[quiz_id]
-        answered = len(session.answered)
-        correct = sum(1 for is_correct in session.answered.values() if is_correct)
-        return {
-            "answered": answered,
-            "correct": correct,
-            "score": round(correct / answered * 100, 1) if answered else None,
-        }
-
-    def _get_quiz(self, quiz_id: str) -> QuizSession:
-        session = self.quiz_sessions.get(quiz_id)
+    def answer_quiz(self, session_id: str, user_answer: str) -> dict:
+        session = self._sessions.get(session_id)
         if session is None:
-            raise QuizError("진행 중인 시험이 없습니다. 처음 화면에서 다시 시작해 주세요.")
-        return session
+            raise ServiceError("진행 중인 시험을 찾을 수 없습니다. 시험을 다시 시작해 주세요.")
+        questions: list[Question] = session["questions"]
+        index = session["index"]
+        if index >= len(questions):
+            raise ServiceError("이미 끝난 시험입니다.")
 
-    def _record_quiz(self, question: Question, quiz_id: str, user_answer: str, correct: bool) -> None:
-        """시험 답 한 건을 이력에 남긴다. 학습 완료 단어를 맞히면 마지막 학습일을 오늘로 갱신한다 (ADR-07)."""
-        today = self.today()
+        question = questions[index]
+        correct = grade(question, user_answer)
+        session["index"] = index + 1
+        if not correct:
+            session["wrong"].append(
+                {"english": question.english, "meaning": question.hint or question.correct_answer, "user_answer": user_answer}
+            )
         append_history(
             self.history_path,
             {
-                "date": today.isoformat(),
                 "event": EVENT_QUIZ,
-                "session": quiz_id,
-                "word": question.word.english,
-                "direction": question.direction,
-                "type": question.kind,
+                "date": session["date"].isoformat(),
+                "session": session_id,
+                "kind": session["kind"],
+                "type": question.qtype,
+                "word": question.english,
+                "prompt": question.prompt,
                 "correct": correct,
-                "answer": user_answer,
+                "user_answer": user_answer,
+                "correct_answer": question.correct_answer,
             },
         )
-        if correct and question.word.is_learned:
-            question.word.last_studied_on = today
-            self._save_progress()
 
-    # --- 단어장 (FR-01, FR-02) ---
+        result = {"correct": correct, "correct_answer": question.correct_answer, "finished": False, "next": None}
+        if session["index"] < len(questions):
+            result["next"] = question_payload(questions[session["index"]], session["index"], len(questions))
+            return result
 
-    def book_summary(self) -> dict:
+        self._finish(session_id, session)
+        result["finished"] = True
+        result["summary"] = {
+            "kind": session["kind"],
+            "kind_label": KIND_LABELS[session["kind"]],
+            "total": len(questions),
+            "correct": len(questions) - len(session["wrong"]),
+            "wrong": session["wrong"],
+        }
+        return result
+
+    def _finish(self, session_id: str, session: dict) -> None:
+        state = read_state(self.progress_path)
+        record = day_record(state, session["date"])
+        if session["kind"] not in record["quiz_done"]:
+            record["quiz_done"].append(session["kind"])
+        self._save(state)
+        self._sessions.pop(session_id, None)
+
+    def _weekly_pool_size(self, state: dict, by_key: dict[str, Word], today: date) -> int:
+        return len(weekly_pool(state, by_key, today))
+
+    # --- 캘린더와 날짜 상세 ---
+
+    def calendar_month(self, year: int, month: int) -> dict:
+        state = read_state(self.progress_path)
+        history = read_history(self.history_path)
+        quiz_by_day = self._quiz_sessions_by_day(history)
+        weeks = []
+        for week in calendar.Calendar(firstweekday=6).monthdatescalendar(year, month):
+            row = []
+            for day in week:
+                record = get_day(state, day) or {"words": [], "study_done": False, "quiz_done": []}
+                row.append(
+                    {
+                        "date": day.isoformat(),
+                        "day": day.day,
+                        "in_month": day.month == month,
+                        "study_done": bool(record["study_done"]),
+                        "quiz_kinds": [KIND_LABELS.get(kind, kind) for kind in record["quiz_done"]],
+                        "wrong_count": sum(len(session["wrong"]) for session in quiz_by_day.get(day.isoformat(), [])),
+                    }
+                )
+            weeks.append(row)
+        return {"year": year, "month": month, "weeks": weeks}
+
+    def day_detail(self, day: date) -> dict:
+        words, reviewed, by_key, state = self._context()
+        record = get_day(state, day)
+        todays = [by_key[key] for key in record["words"] if key in by_key] if record else []
+        history = read_history(self.history_path)
+        sessions = self._quiz_sessions_by_day(history).get(day.isoformat(), [])
         return {
-            "book_name": self.book_name,
-            "total": len(self.book),
-            "learned": count_learned(self.book),
-            "words": [_word_payload(word) for word in self.book],
+            "date": day.isoformat(),
+            "study_done": bool(record and record["study_done"]),
+            "words": [word_payload(word) for word in todays],
+            "sessions": sessions,
         }
 
-    def import_book(self, path: Path, book_name: str) -> None:
-        """단어장 CSV를 읽는다. 형식 오류면 예외를 그대로 올리고 기존 단어장은 바꾸지 않는다 (NFR-03)."""
-        words = load_word_csv(path)
-        apply_progress(words, self.progress)
-        self.book = words
-        self.book_name = book_name
-        self.reset_study_session()
+    # --- 결과, 현황, 검토, 보고서 ---
 
-    def export_book(self, path: Path) -> None:
-        save_word_csv(path, self.book)
+    def results(self) -> list[dict]:
+        history = read_history(self.history_path)
+        sessions = []
+        for day_sessions in self._quiz_sessions_by_day(history).values():
+            sessions.extend(day_sessions)
+        return sorted(sessions, key=lambda item: (item["date"], item["session"]), reverse=True)
 
-    # --- 통계와 보고서 (FR-09, FR-10) ---
-
-    def stats(self) -> dict:
-        state = self.state()
-        quiz_records = [record for record in read_history(self.history_path) if record["event"] == EVENT_QUIZ]
-        quiz_correct = sum(1 for record in quiz_records if record["correct"])
-        return {
-            "week": state["week"],
-            "target": state["target"],
-            "learned_today": state["learned_today"],
-            "learned_total": state["learned_total"],
-            "total": state["total"],
-            "achievement_rate": round(state["learned_total"] / state["total"] * 100, 1) if state["total"] else None,
-            "quiz_count": len(quiz_records),
-            "quiz_correct": quiz_correct,
-            "quiz_rate": round(quiz_correct / len(quiz_records) * 100, 1) if quiz_records else None,
-            "start_date": self.progress.start_date.isoformat(),
+    def stats(self, today: date) -> dict:
+        words, reviewed, by_key, state = self._context()
+        study_days = {
+            key for key, record in state["days"].items() if record.get("study_done") or record.get("quiz_done")
         }
+        record = get_day(state, today) or {"words": [], "study_done": False, "quiz_done": []}
+        next_date = next_weekly_date(state, today)
+        return {
+            "study_days": len(study_days),
+            "today": {
+                "study_done": bool(record["study_done"]),
+                "daily_done": KIND_DAILY in record["quiz_done"],
+                "word_count": len(record["words"]),
+            },
+            "next_weekly": None
+            if next_date is None
+            else {"date": next_date.isoformat(), "days_left": (next_date - today).days},
+            "review": {"reviewed": len(reviewed), "total": len(words)},
+            "recent_results": self.results()[:RECENT_RESULT_COUNT],
+        }
+
+    def review_list(self) -> dict:
+        words = self.load_words()
+        groups = {status: [] for status in REVIEW_STATUSES}
+        for word in words:
+            groups[word.review_status].append(word_payload(word))
+        return {"statuses": list(REVIEW_STATUSES), "groups": groups}
+
+    def set_review_status(self, english: str, status: str) -> None:
+        if status not in REVIEW_STATUSES:
+            raise ServiceError("검토 상태 값이 올바르지 않습니다.")
+        update_review_status(self.book_path, english, status)
 
     def make_report(self, start: date, end: date) -> Path:
         if start > end:
-            raise ValueError("시작일이 종료일보다 늦습니다.")
-        records = filter_period(read_history(self.history_path), start, end)
-        meanings_by_word = {word.english: word.meaning_text for word in self.book}
-        output = self.report_dir / f"스마트보카_보고서_{start:%y%m%d}-{end:%y%m%d}.pdf"
-        build_report(output, start, end, records, meanings_by_word)
+            raise ServiceError("시작일이 종료일보다 늦습니다.")
+        history = filter_period(read_history(self.history_path), start, end)
+        meanings = {word.english: word.meaning_text for word in self.load_words()}
+        output = self.report_dir / f"스마트보카_{start.isoformat()}_{end.isoformat()}.pdf"
+        build_report(output, start, end, history, meanings)
         return output
 
-    # --- 저장 ---
+    # --- 내부 도우미 ---
 
-    def _save_progress(self) -> None:
-        sync_progress(self.progress, self.book)
-        write_progress(self.progress_path, self.progress)
+    @staticmethod
+    def _quiz_sessions_by_day(history: list[dict]) -> dict[str, list[dict]]:
+        grouped: dict[str, dict[str, dict]] = {}
+        for record in history:
+            if record.get("event") != EVENT_QUIZ:
+                continue
+            day_group = grouped.setdefault(record["date"], {})
+            session = day_group.setdefault(
+                record["session"],
+                {"session": record["session"], "date": record["date"], "kind": record["kind"], "total": 0, "correct": 0, "wrong": []},
+            )
+            session["total"] += 1
+            if record["correct"]:
+                session["correct"] += 1
+            else:
+                session["wrong"].append(
+                    {
+                        "english": record["word"],
+                        "type": record["type"],
+                        "type_label": QTYPE_LABELS.get(record["type"], record["type"]),
+                        "prompt": record.get("prompt", ""),
+                        "user_answer": record.get("user_answer", ""),
+                        "correct_answer": record.get("correct_answer", ""),
+                    }
+                )
+        return {
+            day: [
+                {**session, "kind_label": KIND_LABELS.get(session["kind"], session["kind"])}
+                for session in sessions.values()
+            ]
+            for day, sessions in grouped.items()
+        }
 
 
-def _word_payload(word: Word) -> dict:
+def word_payload(word: Word) -> dict:
     return {
         "english": word.english,
-        "meanings": word.meaning_text,
-        "examples": word.examples,
-        "learned_on": word.learned_on.isoformat() if word.learned_on else None,
+        "meanings": word.meanings,
+        "meaning_text": word.meaning_text,
+        "pronunciation": word.pronunciation or "-",
+        "example": word.example,
+        "review_status": word.review_status,
+        "position": word.position,
+        "reviewed": word.review_status == STATUS_REVIEWED,
     }
 
 
-def _question_payload(index: int, question: Question) -> dict:
+def question_payload(question: Question, index: int, total: int) -> dict:
     return {
         "index": index,
+        "number": index + 1,
+        "total": total,
+        "qtype": question.qtype,
+        "type_label": QTYPE_LABELS[question.qtype],
         "prompt": question.prompt,
-        "options": question.options,
+        "hint": question.hint,
+        "choices": ["O", "X"] if question.qtype == "ox" else [],
     }
+
+
+def week_range(today: date) -> tuple[date, date]:
+    """최근 7일(오늘 제외)의 시작일과 끝일. 보고서 기본 기간 계산용."""
+    return today - timedelta(days=7), today - timedelta(days=1)

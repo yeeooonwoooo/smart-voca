@@ -10,19 +10,16 @@
   <header class="topbar">
     <h1>스마트 보카</h1>
     <nav>
-      <a href="/" class="{{ 'active' if active == 'study' else '' }}">오늘 학습</a>
-      <a href="/quiz" class="{{ 'active' if active == 'quiz' else '' }}">시험</a>
-      <a href="/book" class="{{ 'active' if active == 'book' else '' }}">단어장</a>
-      <a href="/stats" class="{{ 'active' if active == 'stats' else '' }}">통계</a>
+      <a href="/" class="{{ 'active' if active == 'today' else '' }}">오늘의 단어</a>
+      <a href="/calendar" class="{{ 'active' if active == 'calendar' else '' }}">캘린더</a>
+      <a href="/stats" class="{{ 'active' if active == 'stats' else '' }}">학습 현황</a>
+      <a href="/results" class="{{ 'active' if active == 'results' else '' }}">시험 결과</a>
+      <a href="/review" class="{{ 'active' if active == 'review' else '' }}">단어장 검토</a>
     </nav>
   </header>
-
-  <div id="review-banner" class="banner" hidden></div>
-
   <main>
     {% block content %}{% endblock %}
   </main>
-
   <script src="{{ url_for('static', filename='js/common.js') }}"></script>
   {% block scripts %}{% endblock %}
 </body>

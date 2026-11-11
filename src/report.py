@@ -18,7 +18,9 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from history_store import EVENT_QUIZ, EVENT_STUDY
-from quiz import DIRECTION_LABELS, KIND_LABELS
+from quiz import QTYPE_SHORT_LABELS
+
+SESSION_KIND_LABELS = {"daily": "일일 시험", "weekly": "주간 시험"}
 
 FONT_PATH = Path("C:/Windows/Fonts/malgun.ttf")
 FONT_BOLD_PATH = Path("C:/Windows/Fonts/malgunbd.ttf")
@@ -119,7 +121,7 @@ def _summary_table(study_records: list[dict], quiz_records: list[dict]) -> Table
     average = f"{sum(session_scores) / len(session_scores):.1f}%" if session_scores else "-"
     rows = [
         ["항목", "값"],
-        ["암기 카드 수 (넘겨 본 단어)", f"{len(study_records)}개"],
+        ["공부 완료 단어 수", f"{len(study_records)}개"],
         ["시험 횟수", f"{len(sessions)}회"],
         ["시험 문항 수 / 정답 수", f"{total}문항 / {correct}문항"],
         ["전체 정답률", rate],
@@ -129,25 +131,24 @@ def _summary_table(study_records: list[dict], quiz_records: list[dict]) -> Table
 
 
 def _breakdown_table(quiz_records: list[dict]) -> Table:
-    rows = [["방향", "유형", "문항 수", "정답 수", "정답률"]]
-    groups: OrderedDict[tuple[str, str], list[int]] = OrderedDict()
-    for record in sorted(quiz_records, key=lambda item: (item["direction"], item["type"])):
-        counts = groups.setdefault((record["direction"], record["type"]), [0, 0])
+    rows = [["문항 유형", "문항 수", "정답 수", "정답률"]]
+    groups: OrderedDict[str, list[int]] = OrderedDict()
+    for record in sorted(quiz_records, key=lambda item: item["type"]):
+        counts = groups.setdefault(record["type"], [0, 0])
         counts[0] += 1
         counts[1] += 1 if record["correct"] else 0
-    for (direction, kind), (total, correct) in groups.items():
+    for qtype, (total, correct) in groups.items():
         rows.append(
             [
-                DIRECTION_LABELS.get(direction, direction),
-                KIND_LABELS.get(kind, kind),
+                QTYPE_SHORT_LABELS.get(qtype, qtype),
                 str(total),
                 str(correct),
                 f"{correct / total * 100:.1f}%",
             ]
         )
     if len(rows) == 1:
-        rows.append(["시험 기록이 없습니다.", "", "", "", ""])
-    return _table(rows, [62 * mm, 30 * mm, 22 * mm, 22 * mm, 26 * mm])
+        rows.append(["시험 기록이 없습니다.", "", "", ""])
+    return _table(rows, [62 * mm, 30 * mm, 30 * mm, 36 * mm])
 
 
 def _group_sessions(quiz_records: list[dict]) -> list[dict]:
@@ -156,7 +157,7 @@ def _group_sessions(quiz_records: list[dict]) -> list[dict]:
     for record in quiz_records:
         session = sessions.setdefault(
             record["session"],
-            {"date": record["date"], "direction": record["direction"], "type": record["type"], "total": 0, "correct": 0},
+            {"date": record["date"], "kind": record.get("kind", "daily"), "total": 0, "correct": 0},
         )
         session["total"] += 1
         session["correct"] += 1 if record["correct"] else 0
@@ -164,19 +165,19 @@ def _group_sessions(quiz_records: list[dict]) -> list[dict]:
 
 
 def _session_table(quiz_records: list[dict]) -> Table:
-    rows = [["날짜", "방향 / 유형", "문항 수", "점수"]]
+    rows = [["날짜", "시험 종류", "문항 수", "점수"]]
     for session in _group_sessions(quiz_records):
         rows.append(
             [
                 session["date"],
-                f"{DIRECTION_LABELS.get(session['direction'], session['direction'])} / {KIND_LABELS.get(session['type'], session['type'])}",
+                SESSION_KIND_LABELS.get(session["kind"], session["kind"]),
                 str(session["total"]),
                 f"{session['correct'] / session['total'] * 100:.1f}% ({session['correct']}/{session['total']})",
             ]
         )
     if len(rows) == 1:
         rows.append(["시험 기록이 없습니다.", "", "", ""])
-    return _table(rows, [28 * mm, 90 * mm, 22 * mm, 40 * mm])
+    return _table(rows, [28 * mm, 60 * mm, 30 * mm, 60 * mm])
 
 
 def _wrong_word_table(quiz_records: list[dict], meanings_by_word: dict[str, str]) -> Table:
