@@ -173,7 +173,7 @@ function renderSummary(summary) {
   }
 
   const actions = makeElement("div", "", "actions");
-  const home = makeElement("a", "오늘의 단어로", "button");
+  const home = makeElement("a", "홈으로", "button");
   home.href = "/";
   const calendar = makeElement("a", "캘린더 보기", "button primary");
   calendar.href = "/calendar";
@@ -186,7 +186,7 @@ function showError(message) {
   quizProgress.parentElement.hidden = true;
   quizTitle.textContent = "시험을 열 수 없습니다";
   quizBody.replaceChildren(makeElement("p", message, "error"));
-  const home = makeElement("a", "오늘의 단어로", "button");
+  const home = makeElement("a", "홈으로", "button");
   home.href = "/";
   const actions = makeElement("div", "", "actions");
   actions.append(home);

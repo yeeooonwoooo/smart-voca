@@ -75,6 +75,14 @@ def create_app(service: VocaService | None = None, today_fn: Callable[[], date] 
     # --- 화면 ---
 
     @app.get("/")
+    def home_page():
+        # 메인: 오늘 할 일(단어 외우기, 일일 시험, 주간 시험)만 모아서 보여 준다
+        with lock:
+            view = voca.today_view(today())
+            stats = voca.stats(today())
+        return render_template("home.html", active="home", view=view, next_weekly=stats["next_weekly"])
+
+    @app.get("/today")
     def today_page():
         with lock:
             view = voca.today_view(today())

@@ -11,7 +11,8 @@
     <div class="topbar-inner">
     <h1 class="brand"><a href="/"><span class="brand-mark" aria-hidden="true">S</span><span class="brand-text">스마트 보카</span></a></h1>
     <nav aria-label="주 메뉴">
-      <a href="/" class="{{ 'active' if active == 'today' else '' }}" {{ 'aria-current=page' if active == 'today' }}>오늘의 단어</a>
+      <a href="/" class="{{ 'active' if active == 'home' else '' }}" {{ 'aria-current=page' if active == 'home' }}>홈</a>
+      <a href="/today" class="{{ 'active' if active == 'today' else '' }}" {{ 'aria-current=page' if active == 'today' }}>오늘의 단어</a>
       <a href="/calendar" class="{{ 'active' if active == 'calendar' else '' }}" {{ 'aria-current=page' if active == 'calendar' }}>캘린더</a>
       <a href="/stats" class="{{ 'active' if active == 'stats' else '' }}" {{ 'aria-current=page' if active == 'stats' }}>학습 현황</a>
       <a href="/results" class="{{ 'active' if active == 'results' else '' }}" {{ 'aria-current=page' if active == 'results' }}>시험 결과</a>

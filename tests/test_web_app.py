@@ -74,6 +74,17 @@ class FlowTest(unittest.TestCase):
         page = self.client.get("/calendar/2026-11-01")
         self.assertEqual(page.status_code, 200)
 
+    def test_home_shows_todo_and_today_page_moved(self) -> None:
+        home = self.client.get("/").get_data(as_text=True)
+        self.assertIn("오늘 할 일", home)
+        self.assertIn('href="/today"', home)
+        today_page = self.client.get("/today").get_data(as_text=True)
+        self.assertIn("word-list", today_page)
+        # 공부 완료 후에는 오늘의 단어 화면으로 돌아온다
+        response = self.client.post("/today/study-done")
+        self.assertTrue(response.headers["Location"].endswith("/today"))
+        self.assertIn("1개</span> 남았어요", self.client.get("/").get_data(as_text=True))
+
     def test_wrong_word_summary_shows_real_meaning(self) -> None:
         # 한→영 문항은 문제 자체가 뜻이고, OX 문항은 다른 단어의 뜻을 보여 줄 수 있다.
         # 어느 유형이든 틀린 단어 요약에는 그 단어의 실제 뜻이 나와야 한다.
