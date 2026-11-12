@@ -46,6 +46,15 @@ class WordStoreTest(unittest.TestCase):
         self.assertEqual([word.review_status for word in words], ["미검토", "검토 완료", "미검토"])
         self.assertEqual(words[1].meanings, ["뜻001", "대체001"])
 
+    def test_update_makes_backup_first(self) -> None:
+        # TC-06: 상태를 바꾸기 전에 백업이 생긴다 (NFR-03)
+        make_book(self.path, 3, reviewed=0)
+        backup = update_review_status(self.path, "word002", "검토 완료")
+        self.assertTrue(backup.exists())
+        self.assertEqual(backup.parent, self.path.parent)
+        self.assertEqual([word.review_status for word in load_word_csv(backup)], ["미검토"] * 3)
+        self.assertEqual(load_word_csv(self.path)[2].review_status, "검토 완료")
+
     def test_update_unknown_word_fails(self) -> None:
         make_book(self.path, 1)
         with self.assertRaises(WordFileError):

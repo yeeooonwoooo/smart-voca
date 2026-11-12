@@ -16,7 +16,7 @@ from flask import Flask, abort, jsonify, redirect, render_template, request, sen
 from werkzeug.exceptions import HTTPException
 
 from report import ReportError
-from web_service import ServiceError, VocaService, week_range
+from web_service import ServiceError, VocaService, type_accuracy, week_range
 from word_store import WordFileError
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -87,11 +87,19 @@ def create_app(service: VocaService | None = None, today_fn: Callable[[], date] 
     def results_page():
         with lock:
             sessions = voca.results()
-        start, end = week_range(today())
         return render_template(
             "results.html",
             active="results",
             sessions=sessions,
+            type_stats=type_accuracy(sessions),
+        )
+
+    @app.get("/report")
+    def report_page():
+        start, end = week_range(today())
+        return render_template(
+            "report.html",
+            active="report",
             default_start=start.isoformat(),
             default_end=end.isoformat(),
             error=request.args.get("error", ""),
@@ -103,35 +111,18 @@ def create_app(service: VocaService | None = None, today_fn: Callable[[], date] 
             view = voca.stats(today())
         return render_template("stats.html", active="stats", view=view)
 
-    @app.get("/review")
-    def review_page():
-        with lock:
-            view = voca.review_list()
-        return render_template("review.html", active="review", view=view)
-
-    @app.post("/review/status")
-    def review_status():
-        english = request.form.get("english", "")
-        status = request.form.get("status", "")
-        with lock:
-            try:
-                voca.set_review_status(english, status)
-            except (ServiceError, WordFileError) as error:
-                return redirect(url_for("review_page", error=str(error)))
-        return redirect(url_for("review_page"))
-
     @app.post("/report")
     def report_download():
         try:
             start = date.fromisoformat(request.form.get("start", ""))
             end = date.fromisoformat(request.form.get("end", ""))
         except ValueError:
-            return redirect(url_for("results_page", error="날짜 형식이 올바르지 않습니다."))
+            return redirect(url_for("report_page", error="날짜 형식이 올바르지 않습니다."))
         with lock:
             try:
                 path = voca.make_report(start, end)
             except (ServiceError, ReportError) as error:
-                return redirect(url_for("results_page", error=str(error)))
+                return redirect(url_for("report_page", error=str(error)))
         return send_file(path, as_attachment=True, download_name=path.name, mimetype="application/pdf")
 
     # --- JSON API (시험 진행용) ---
@@ -153,6 +144,13 @@ def create_app(service: VocaService | None = None, today_fn: Callable[[], date] 
                 return jsonify(voca.answer_quiz(str(body.get("session", "")), str(body.get("answer", ""))))
             except ServiceError as error:
                 return jsonify({"error": str(error)}), 400
+
+    @app.errorhandler(WordFileError)
+    def handle_word_file_error(error: WordFileError):
+        # 단어장 형식 오류는 줄 번호가 든 메시지를 그대로 보여 준다 (FR-01, NFR-03)
+        if request.path.startswith("/api/"):
+            return jsonify({"error": str(error)}), 500
+        return render_template("error.html", active="", title="단어장 오류", message=str(error)), 500
 
     @app.errorhandler(HTTPException)
     def handle_http_error(error: HTTPException):

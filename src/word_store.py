@@ -7,8 +7,10 @@ from __future__ import annotations
 
 import csv
 import os
+import shutil
 import tempfile
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 CSV_ENCODING = "utf-8-sig"
@@ -95,8 +97,20 @@ def load_word_csv(path: Path | str) -> list[Word]:
     return words
 
 
-def update_review_status(path: Path | str, english: str, status: str) -> None:
-    """단어장 CSV에서 한 단어의 검토 상태만 바꾼다. 다른 행과 열은 그대로 둔다."""
+def make_backup(path: Path | str) -> Path:
+    """단어장을 같은 폴더에 `_backup_원래이름_yymmdd_HHMMSS.csv`로 복사한다 (NFR-03). 복사본 경로를 돌려준다."""
+    source = Path(path)
+    stamp = datetime.now().strftime("%y%m%d_%H%M%S")
+    backup = source.with_name(f"_backup_{source.stem}_{stamp}{source.suffix}")
+    shutil.copy2(source, backup)
+    return backup
+
+
+def update_review_status(path: Path | str, english: str, status: str) -> Path:
+    """단어장 CSV에서 한 단어의 검토 상태만 바꾼다. 다른 행과 열은 그대로 둔다.
+
+    바꾸기 전에 백업을 만들고, 백업 경로를 돌려준다 (ADR-12, NFR-03).
+    """
     if status not in REVIEW_STATUSES:
         raise WordFileError(f"검토 상태는 {', '.join(REVIEW_STATUSES)} 중 하나여야 합니다.")
     file_path = Path(path)
@@ -109,11 +123,12 @@ def update_review_status(path: Path | str, english: str, status: str) -> None:
 
     for row in rows[1:]:
         if _cell(row, english_index).casefold() == english.casefold():
+            backup = make_backup(file_path)
             while len(row) <= status_index:
                 row.append("")
             row[status_index] = status
             _write_rows_atomic(file_path, rows)
-            return
+            return backup
     raise WordFileError(f"단어장에 없는 단어입니다: {english}")
 
 

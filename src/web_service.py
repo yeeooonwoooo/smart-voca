@@ -70,7 +70,7 @@ class VocaService:
         weekly_pending = weekly_today is not None and KIND_WEEKLY not in record["quiz_done"]
         message = ""
         if not reviewed:
-            message = "검토 완료 단어가 아직 없습니다. 단어장 검토 화면에서 단어를 검토해 주세요."
+            message = "검토 완료 단어가 없습니다. data/books/주요영단어2000.csv의 review_status 열을 '검토 완료'로 바꾼 뒤 다시 열어 주세요."
         elif not todays:
             message = "오늘 보여 줄 단어가 없습니다."
         return {
@@ -305,9 +305,25 @@ class VocaService:
             day_group = grouped.setdefault(record["date"], {})
             session = day_group.setdefault(
                 record["session"],
-                {"session": record["session"], "date": record["date"], "kind": record["kind"], "total": 0, "correct": 0, "wrong": []},
+                {
+                    "session": record["session"],
+                    "date": record["date"],
+                    "kind": record["kind"],
+                    "total": 0,
+                    "correct": 0,
+                    "wrong": [],
+                    "items": [],
+                },
             )
             session["total"] += 1
+            session["items"].append(
+                {
+                    "english": record["word"],
+                    "type": record["type"],
+                    "type_label": QTYPE_LABELS.get(record["type"], record["type"]),
+                    "correct": bool(record["correct"]),
+                }
+            )
             if record["correct"]:
                 session["correct"] += 1
             else:
@@ -328,6 +344,27 @@ class VocaService:
             ]
             for day, sessions in grouped.items()
         }
+
+
+def type_accuracy(sessions: list[dict]) -> list[dict]:
+    """시험 회차들의 문항을 유형별로 모아 정답 수와 정답률을 낸다 (FR-07)."""
+    counts: dict[str, list[int]] = {qtype: [0, 0] for qtype in QTYPE_LABELS}
+    for session in sessions:
+        for item in session["items"]:
+            bucket = counts.setdefault(item["type"], [0, 0])
+            bucket[1] += 1
+            if item["correct"]:
+                bucket[0] += 1
+    return [
+        {
+            "type": qtype,
+            "label": QTYPE_LABELS.get(qtype, qtype),
+            "correct": correct,
+            "total": total,
+            "rate": round(correct * 100 / total) if total else None,
+        }
+        for qtype, (correct, total) in counts.items()
+    ]
 
 
 def word_payload(word: Word) -> dict:

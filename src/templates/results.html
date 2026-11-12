@@ -1,29 +1,39 @@
 {% extends "base.html" %}
 {% block title %}시험 결과{% endblock %}
 {% block content %}
-{% if error %}<div class="banner-error">{{ error }}</div>{% endif %}
-
 <section class="panel">
-  <h2>보고서 내려받기</h2>
-  <form id="report-form" method="post" action="/report" class="form-grid">
-    <label for="start">시작일</label>
-    <input id="start" type="date" name="start" value="{{ default_start }}" required>
-    <label for="end">종료일</label>
-    <input id="end" type="date" name="end" value="{{ default_end }}" required>
-  </form>
-  <div class="actions"><button type="submit" form="report-form" class="primary">PDF 만들기</button></div>
+  <h2>유형별 정답률 (전체 회차)</h2>
+  {% if type_stats | sum(attribute='total') %}
+  <table>
+    <tr><th>문항 유형</th><th>정답 / 문항</th><th>정답률</th></tr>
+    {% for row in type_stats %}
+    <tr>
+      <td>{{ row.label }}</td>
+      <td>{{ row.correct }} / {{ row.total }}</td>
+      <td>{{ (row.rate ~ '%') if row.rate is not none else '-' }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="message">아직 푼 문항이 없습니다.</p>
+  {% endif %}
 </section>
 
 <section class="panel">
   <h2>시험 회차</h2>
   {% if sessions %}
   <table>
-    <tr><th>날짜</th><th>시험 종류</th><th>점수</th><th>틀린 단어</th></tr>
+    <tr><th>날짜</th><th>시험 종류</th><th>점수</th><th>문항별 결과</th><th>틀린 단어</th></tr>
     {% for session in sessions %}
     <tr>
       <td><a href="/calendar/{{ session.date }}">{{ session.date }}</a></td>
       <td>{{ session.kind_label }}</td>
       <td>{{ session.correct }} / {{ session.total }}</td>
+      <td>
+        {% for item in session['items'] %}
+        <span class="{{ 'ok' if item.correct else 'ng' }}" title="{{ item.type_label }}">{{ '○' if item.correct else '×' }}</span>
+        {% endfor %}
+      </td>
       <td>{{ session.wrong | map(attribute='english') | join(', ') or '없음' }}</td>
     </tr>
     {% endfor %}

@@ -14,7 +14,9 @@ function renderQuestion(question) {
 
   quizBody.append(makeElement("div", question.prompt, "question"));
   if (question.hint) {
-    quizBody.append(makeElement("div", `힌트: ${question.hint}`, "hint"));
+    // OX는 판단할 뜻을, 빈칸은 단어 뜻을 보여 준다. OX의 뜻은 힌트가 아니라 문제의 일부라서 문구를 나눈다.
+    const hintLabel = question.qtype === "ox" ? "이 뜻이 맞나요?" : "힌트:";
+    quizBody.append(makeElement("div", `${hintLabel} ${question.hint}`, "hint"));
   }
 
   const feedback = makeElement("div", "", "feedback");

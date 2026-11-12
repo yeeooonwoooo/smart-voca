@@ -45,7 +45,7 @@ class FlowTest(unittest.TestCase):
     def test_today_page_lists_fifty_words(self) -> None:
         view = self.service.today_view(self.now)
         self.assertEqual(view["count"], 50)
-        self.assertEqual(view["words"][0]["english"], "word000")
+        self.assertEqual(len({word["english"] for word in view["words"]}), 50)
         self.assertEqual(view["words"][0]["pronunciation"], "-")
         self.assertTrue(view["daily_ready"])
         self.assertEqual(self.client.get("/").status_code, 200)
@@ -96,22 +96,22 @@ class FlowTest(unittest.TestCase):
         self.assertEqual(started["total"], 20)
         self.assertEqual(started["kind"], "weekly")
 
-    def test_unreviewed_words_are_never_shown(self) -> None:
-        make_book(self.book, 400, reviewed=10)
+    def test_needs_fix_words_are_never_shown(self) -> None:
+        make_book(self.book, 400, reviewed=10, other="수정 필요")
         view = self.service.today_view(self.now)
         self.assertEqual(view["count"], 10)
         self.assertFalse(view["daily_ready"])
 
     def test_daily_quiz_refused_with_too_few_reviewed(self) -> None:
-        make_book(self.book, 400, reviewed=10)
+        make_book(self.book, 400, reviewed=10, other="수정 필요")
         response = self.client.post("/api/quiz/start", json={"kind": "daily"})
         self.assertEqual(response.status_code, 400)
         self.assertIn("20개보다 적어서", response.get_json()["error"])
 
-    def test_review_status_change_affects_today_list(self) -> None:
-        make_book(self.book, 400, reviewed=0)
+    def test_status_change_affects_today_list(self) -> None:
+        make_book(self.book, 400, reviewed=0, other="수정 필요")
         self.assertEqual(self.service.today_view(self.now)["count"], 0)
-        self.client.post("/review/status", data={"english": "word005", "status": "검토 완료"})
+        self.service.set_review_status("word005", "검토 완료")
         self.assertEqual(self.service.today_view(self.now)["words"][0]["english"], "word005")
 
     def test_stats_and_results_pages(self) -> None:
@@ -123,7 +123,7 @@ class FlowTest(unittest.TestCase):
         self.assertEqual(len(stats["recent_results"]), 1)
         self.assertEqual(self.client.get("/stats").status_code, 200)
         self.assertEqual(self.client.get("/results").status_code, 200)
-        self.assertEqual(self.client.get("/review").status_code, 200)
+        self.assertEqual(self.client.get("/review").status_code, 404)
 
     def test_unknown_calendar_day_is_404(self) -> None:
         self.assertEqual(self.client.get("/calendar/not-a-date").status_code, 404)
@@ -139,6 +139,54 @@ class FlowTest(unittest.TestCase):
         path = self.service.make_report(date(2026, 11, 1), date(2026, 11, 1))
         self.assertTrue(path.exists())
         self.assertEqual(path.read_bytes()[:4], b"%PDF")
+
+    def test_only_reviewed_words_are_shown(self) -> None:
+        # TC-01: 미검토 단어는 목록에 나오지 않는다 (FR-02, NFR-02)
+        make_book(self.book, 400, reviewed=10, other="미검토")
+        view = self.service.today_view(self.now)
+        self.assertEqual(view["count"], 10)
+        self.assertTrue(all(word["reviewed"] for word in view["words"]))
+
+    def test_no_reviewed_words_shows_guidance(self) -> None:
+        make_book(self.book, 400, reviewed=0, other="미검토")
+        view = self.service.today_view(self.now)
+        self.assertEqual(view["count"], 0)
+        self.assertIn("검토 완료 단어가 없습니다", view["message"])
+
+    def test_csv_format_error_shows_line_number_page(self) -> None:
+        # TC-05: 형식이 틀리면 줄 번호가 든 오류 화면을 보여 준다 (FR-01)
+        self.book.write_text("english,meanings,review_status\napple,,검토 완료\n", encoding="utf-8-sig")
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 500)
+        self.assertIn("2번째 줄", response.get_data(as_text=True))
+
+    def test_csv_format_error_is_json_on_api(self) -> None:
+        self.book.write_text("english,meanings,review_status\napple,,검토 완료\n", encoding="utf-8-sig")
+        response = self.client.post("/api/quiz/start", json={"kind": "daily"})
+        self.assertEqual(response.status_code, 500)
+        self.assertIn("2번째 줄", response.get_json()["error"])
+
+    def test_report_has_its_own_page(self) -> None:
+        # TC-08: 보고서는 /report 화면에서 만든다 (결정 2026-11-11)
+        page = self.client.get("/report")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn('name="start"', page.get_data(as_text=True))
+        self.assertNotIn('action="/report"', self.client.get("/results").get_data(as_text=True))
+
+    def test_report_error_returns_to_report_page(self) -> None:
+        response = self.client.post("/report", data={"start": "2026-11-05", "end": "2026-11-01"})
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("/report?error=", response.headers["Location"])
+
+    def test_results_show_per_question_and_type_accuracy(self) -> None:
+        started = self.client.post("/api/quiz/start", json={"kind": "daily"}).get_json()
+        self.answer_all(started["session"], "x")
+        text = self.client.get("/results").get_data(as_text=True)
+        self.assertIn("유형별 정답률", text)
+        self.assertIn("×", text)
+        session = self.service.results()[0]
+        self.assertEqual(len(session["items"]), 20)
+        self.assertEqual({item["type"] for item in session["items"]}, {"ko2en", "en2ko", "ox", "blank"})
 
 
 if __name__ == "__main__":

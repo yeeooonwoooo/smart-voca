@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# 2026-11-11 - 스마트보카 - 날짜별 오늘의 단어 선택(단어장 순서, 중복 없음), 주간 시험 풀과 주기 계산 (ADR-04, ADR-09)
+# 2026-11-11 - 스마트보카 - 날짜별 오늘의 단어 선택(단어장 순서, 중복 없음), 주간 주기와 풀 계산 (ADR-04, ADR-09)
 # 파일 위치: src/daily.py
 
 from __future__ import annotations
@@ -15,12 +15,17 @@ QUIZ_SIZE = 20
 WEEK_DAYS = 7
 
 
-def todays_words(state: dict, reviewed: list[Word], all_words: dict[str, Word], day: date) -> list[Word]:
+def todays_words(
+    state: dict,
+    reviewed: list[Word],
+    all_words: dict[str, Word],
+    day: date,
+) -> list[Word]:
     """그날의 오늘의 단어 목록을 돌려준다.
 
     - 이미 정해진 날이면 저장된 목록을 그대로 돌려준다 (다시 열어도 같은 목록).
-    - 처음이면 검토 완료 단어 중 아직 나오지 않은 것을 단어장 순서대로 앞에서부터 고른다.
-    - 검토 완료 단어를 한 바퀴 다 쓰면 나온 목록을 비우고 처음부터 다시 고른다.
+    - 처음이면 아직 나오지 않은 검토 완료 단어를 단어장 순서대로 앞에서부터 고른다 (ADR-09).
+    - 한 바퀴를 다 쓰면 나온 목록을 비우고 처음부터 다시 고른다.
     - 고른 결과는 state에 기록한다. 호출한 쪽에서 write_state로 저장해야 한다.
     """
     record = get_day(state, day)
@@ -28,10 +33,10 @@ def todays_words(state: dict, reviewed: list[Word], all_words: dict[str, Word], 
         return [all_words[key] for key in record["words"] if key in all_words]
 
     shown = set(state["shown"])
-    candidates = [word for word in reviewed if word.key not in shown]
+    candidates = sorted((word for word in reviewed if word.key not in shown), key=lambda word: word.position)
     if reviewed and not candidates:
         state["shown"] = []
-        candidates = list(reviewed)
+        candidates = sorted(reviewed, key=lambda word: word.position)
 
     chosen = candidates[:DAILY_SIZE]
     if not chosen:
