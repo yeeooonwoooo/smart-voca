@@ -23,3 +23,21 @@ function makeElement(tag, text = "", className = "") {
   if (className) element.className = className;
   return element;
 }
+
+// 예문 속 표제어에 형광펜 표시를 한다. 표제어가 그대로 없는 예문(활용형)은 그대로 둔다.
+function highlightExamples() {
+  for (const example of document.querySelectorAll(".word-example[data-word]")) {
+    const word = example.dataset.word;
+    const text = example.textContent;
+    const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const match = new RegExp(`(?<![A-Za-z])${escaped}(?![A-Za-z])`, "i").exec(text);
+    if (!match) continue;
+    const mark = document.createElement("mark");
+    mark.textContent = match[0];
+    example.replaceChildren(
+      text.slice(0, match.index),
+      mark,
+      text.slice(match.index + match[0].length),
+    );
+  }
+}

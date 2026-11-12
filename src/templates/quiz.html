@@ -2,8 +2,12 @@
 {% block title %}시험{% endblock %}
 {% block content %}
 <section class="panel" id="quiz-panel">
+  <div class="quiz-top">
+    <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="20" aria-valuenow="0" id="quiz-progress"><div style="width: 0%"></div></div>
+    <span class="quiz-count" id="quiz-count"></span>
+  </div>
   <h2 id="quiz-title">시험 준비 중</h2>
-  <div id="quiz-body"></div>
+  <div id="quiz-body" aria-live="polite"></div>
 </section>
 {% endblock %}
 {% block scripts %}
