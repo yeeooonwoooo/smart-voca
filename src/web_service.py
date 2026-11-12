@@ -135,6 +135,8 @@ class VocaService:
             "kind": kind,
             "date": today,
             "questions": questions,
+            # 틀린 단어 요약에 실제 뜻을 보여 주려고 보관한다 (한→영은 문제 자체가 뜻이고, OX는 다른 단어의 뜻을 보여 줄 수 있어서)
+            "meanings": {question.word_key: by_key[question.word_key].meaning_text for question in questions},
             "index": 0,
             "wrong": [],
         }
@@ -161,7 +163,7 @@ class VocaService:
         session["index"] = index + 1
         if not correct:
             session["wrong"].append(
-                {"english": question.english, "meaning": question.hint or question.correct_answer, "user_answer": user_answer}
+                {"english": question.english, "meaning": session["meanings"][question.word_key], "user_answer": user_answer}
             )
         append_history(
             self.history_path,

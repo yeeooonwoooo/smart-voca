@@ -14,6 +14,7 @@ from helpers import make_book
 from report import FONT_PATH
 from web_app import create_app
 from web_service import ServiceError, VocaService
+from word_store import load_word_csv
 
 
 class FlowTest(unittest.TestCase):
@@ -72,6 +73,16 @@ class FlowTest(unittest.TestCase):
 
         page = self.client.get("/calendar/2026-11-01")
         self.assertEqual(page.status_code, 200)
+
+    def test_wrong_word_summary_shows_real_meaning(self) -> None:
+        # 한→영 문항은 문제 자체가 뜻이고, OX 문항은 다른 단어의 뜻을 보여 줄 수 있다.
+        # 어느 유형이든 틀린 단어 요약에는 그 단어의 실제 뜻이 나와야 한다.
+        started = self.client.post("/api/quiz/start", json={"kind": "daily"}).get_json()
+        result = self.answer_all(started["session"], "정답아님")
+        book = {word.english: word.meaning_text for word in load_word_csv(self.book)}
+        self.assertGreater(len(result["summary"]["wrong"]), 0)
+        for item in result["summary"]["wrong"]:
+            self.assertEqual(item["meaning"], book[item["english"]])
 
     def test_daily_quiz_only_once_per_day(self) -> None:
         started = self.client.post("/api/quiz/start", json={"kind": "daily"}).get_json()
