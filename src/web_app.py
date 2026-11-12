@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import os
+import shutil
 import threading
 import webbrowser
 from datetime import date
@@ -27,6 +29,38 @@ HISTORY_PATH = DATA_DIR / "history.jsonl"
 REPORT_DIR = DATA_DIR / "reports"
 HOST = "127.0.0.1"
 PORT = 5000
+
+
+def find_chrome() -> str | None:
+    """설치된 Chrome 실행 파일 경로를 찾는다. 없으면 None."""
+    # Windows는 Chrome이 PATH에 없는 경우가 많아서, 보통 설치되는 폴더를 직접 확인한다
+    candidates = []
+    for env_name in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
+        base = os.environ.get(env_name)
+        if base:
+            candidates.append(Path(base) / "Google" / "Chrome" / "Application" / "chrome.exe")
+    candidates.append(Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"))
+    for path in candidates:
+        if path.is_file():
+            return str(path)
+    for name in ("google-chrome", "chrome", "chromium"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
+def open_browser(url: str) -> None:
+    """Chrome이 있으면 Chrome으로, 없으면 기본 브라우저로 연다."""
+    chrome = find_chrome()
+    if chrome:
+        try:
+            # 경로를 명령 문자열로 넘기지 않고 실행 파일로 직접 등록해서, 공백·역슬래시가 든 Windows 경로도 그대로 쓴다
+            if webbrowser.BackgroundBrowser(chrome).open(url):
+                return
+        except OSError:
+            pass
+    webbrowser.open(url)
 
 
 def create_app(service: VocaService | None = None, today_fn: Callable[[], date] = date.today) -> Flask:
@@ -163,7 +197,7 @@ def create_app(service: VocaService | None = None, today_fn: Callable[[], date] 
 
 def main() -> None:
     app = create_app()
-    threading.Timer(1.0, lambda: webbrowser.open(f"http://{HOST}:{PORT}")).start()
+    threading.Timer(1.0, lambda: open_browser(f"http://{HOST}:{PORT}")).start()
     app.run(host=HOST, port=PORT, debug=False)
 
 
