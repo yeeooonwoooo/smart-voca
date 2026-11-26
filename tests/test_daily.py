@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# 2026-11-11 - 스마트보카 - 오늘의 단어 선택(단어장 순서, 중복 없음), 주간 주기와 풀 테스트
+# 2026-11-13 - 스마트보카 - 오늘의 단어 선택(무작위, 한 바퀴 안에서 중복 없음), 주간 주기와 풀 테스트
 # 파일 위치: tests/test_daily.py
 # 실행 방법: 프로젝트 루트에서 `python -m unittest discover -s tests -v`
 
+import random
 import unittest
 from datetime import date, timedelta
 
@@ -30,58 +31,64 @@ def keys_of(words: list[Word]) -> list[str]:
 
 
 class DailyWordsTest(unittest.TestCase):
-    def test_first_day_takes_first_fifty_in_book_order(self) -> None:
-        # TC-02: 단어장 순서 앞에서부터 50개 (ADR-09)
-        words = make_words(120, reviewed=120)
-        chosen = todays_words(empty_state(), words, {w.key: w for w in words}, date(2026, 11, 1))
-        self.assertEqual(keys_of(chosen), [f"w{i:03d}" for i in range(DAILY_SIZE)])
+    def pick(self, state, words, day, reviewed=None, seed=7):
+        reviewed = words if reviewed is None else reviewed
+        return todays_words(state, reviewed, {w.key: w for w in words}, day, random.Random(seed))
 
-    def test_next_days_continue_in_order_then_stop_at_the_end(self) -> None:
+    def test_first_day_takes_daily_size_random_words(self) -> None:
+        # TC-02 (2026-11-13 변경): 단어장 순서가 아니라 무작위로 DAILY_SIZE개 (2026-11-26: 50 → 30)
         words = make_words(120, reviewed=120)
-        by_key = {w.key: w for w in words}
+        chosen = keys_of(self.pick(empty_state(), words, date(2026, 11, 1)))
+        self.assertEqual(len(chosen), DAILY_SIZE)
+        self.assertEqual(len(set(chosen)), DAILY_SIZE)
+        self.assertNotEqual(chosen, [f"w{i:03d}" for i in range(DAILY_SIZE)])
+        self.assertNotEqual(chosen, sorted(chosen))  # 화면 순서도 알파벳 순이 아니다
+
+    def test_next_days_do_not_repeat_until_cycle_ends(self) -> None:
+        total = DAILY_SIZE * 2 + 20
+        words = make_words(total, reviewed=total)
         state = empty_state()
-        todays_words(state, words, by_key, date(2026, 11, 1))
-        second = todays_words(state, words, by_key, date(2026, 11, 2))
-        third = todays_words(state, words, by_key, date(2026, 11, 3))
-        self.assertEqual(keys_of(second), [f"w{i:03d}" for i in range(50, 100)])
-        self.assertEqual(keys_of(third), [f"w{i:03d}" for i in range(100, 120)])
+        first = set(keys_of(self.pick(state, words, date(2026, 11, 1), seed=1)))
+        second = set(keys_of(self.pick(state, words, date(2026, 11, 2), seed=2)))
+        third = set(keys_of(self.pick(state, words, date(2026, 11, 3), seed=3)))
+        self.assertEqual((len(first), len(second), len(third)), (DAILY_SIZE, DAILY_SIZE, 20))
+        self.assertEqual(first | second | third, {w.english for w in words})
 
-    def test_skips_words_that_are_not_reviewed(self) -> None:
+    def test_only_reviewed_words_are_chosen(self) -> None:
         words = make_words(10, reviewed=10)
         reviewed_only = [word for index, word in enumerate(words) if index % 2 == 0]
-        chosen = todays_words(empty_state(), reviewed_only, {w.key: w for w in words}, date(2026, 11, 1))
-        self.assertEqual(keys_of(chosen), ["w000", "w002", "w004", "w006", "w008"])
+        chosen = self.pick(empty_state(), words, date(2026, 11, 1), reviewed=reviewed_only)
+        self.assertEqual(sorted(keys_of(chosen)), ["w000", "w002", "w004", "w006", "w008"])
 
     def test_same_day_returns_same_list(self) -> None:
         words = make_words(60, reviewed=60)
-        by_key = {w.key: w for w in words}
         state = empty_state()
-        first = todays_words(state, words, by_key, date(2026, 11, 1))
-        again = todays_words(state, words, by_key, date(2026, 11, 1))
+        first = self.pick(state, words, date(2026, 11, 1), seed=1)
+        again = self.pick(state, words, date(2026, 11, 1), seed=99)
         self.assertEqual(keys_of(first), keys_of(again))
 
     def test_fewer_reviewed_words_gives_partial_list(self) -> None:
         words = make_words(120, reviewed=30)
         reviewed = [word for word in words if word.is_reviewed]
-        chosen = todays_words(empty_state(), reviewed, {w.key: w for w in words}, date(2026, 11, 1))
-        self.assertEqual(len(chosen), 30)
+        self.assertEqual(len(self.pick(empty_state(), words, date(2026, 11, 1), reviewed=reviewed)), 30)
 
     def test_no_reviewed_words_gives_empty_list(self) -> None:
         words = make_words(10, reviewed=0)
         state = empty_state()
-        self.assertEqual(todays_words(state, [], {w.key: w for w in words}, date(2026, 11, 1)), [])
+        self.assertEqual(self.pick(state, words, date(2026, 11, 1), reviewed=[]), [])
         self.assertEqual(state["days"], {})
 
     def test_wraps_around_after_full_cycle(self) -> None:
-        words = make_words(60, reviewed=60)
-        by_key = {w.key: w for w in words}
+        total = DAILY_SIZE + 10
+        words = make_words(total, reviewed=total)
         state = empty_state()
-        todays_words(state, words, by_key, date(2026, 11, 1))
-        second = todays_words(state, words, by_key, date(2026, 11, 2))
+        first = set(keys_of(self.pick(state, words, date(2026, 11, 1), seed=1)))
+        second = self.pick(state, words, date(2026, 11, 2), seed=2)
         self.assertEqual(len(second), 10)
-        # 60개를 다 쓴 뒤 세 번째 날은 처음부터 다시 고른다
-        third = todays_words(state, words, by_key, date(2026, 11, 3))
-        self.assertEqual(keys_of(third), [f"w{i:03d}" for i in range(DAILY_SIZE)])
+        self.assertFalse(first & set(keys_of(second)))
+        # 전체를 다 쓴 뒤 세 번째 날은 전체에서 다시 무작위로 DAILY_SIZE개를 고른다
+        third = self.pick(state, words, date(2026, 11, 3), seed=3)
+        self.assertEqual(len(set(keys_of(third))), DAILY_SIZE)
 
 
 class WeeklyTest(unittest.TestCase):

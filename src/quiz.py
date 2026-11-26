@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 # 2026-11-11 - 스마트보카 - 시험 문항 생성(한→영, 영→한, OX, 빈칸)과 채점 (ADR-05, ADR-06)
+# 2026-11-26 - 유형을 골라서 볼 수 있게 (build_quiz의 qtypes, QUIZ_MODES)
 # 파일 위치: src/quiz.py
 
 from __future__ import annotations
@@ -28,6 +29,10 @@ QTYPE_SHORT_LABELS = {
     QTYPE_OX: "OX",
     QTYPE_BLANK: "빈칸",
 }
+# 시험 화면에서 고르는 5가지 형식: 4가지 유형을 섞는 랜덤형 + 유형 하나만 보기
+QUIZ_MODE_MIXED = "mixed"
+QUIZ_MODES = {QUIZ_MODE_MIXED: QTYPES, **{qtype: (qtype,) for qtype in QTYPES}}
+QUIZ_MODE_LABELS = {QUIZ_MODE_MIXED: "랜덤 (4가지 섞기)", **QTYPE_SHORT_LABELS}
 OX_TRUE = "O"
 OX_FALSE = "X"
 BLANK_TOKEN = "____"
@@ -61,19 +66,25 @@ def supports_blank(word: Word) -> bool:
     return bool(word.example) and _blank_pattern(word.english).search(word.example) is not None
 
 
-def build_quiz(pool: list[Word], rng: random.Random, size: int = 20) -> list[Question]:
-    """pool에서 중복 없이 size개 단어를 골라 유형을 고르게 나눠 문항을 만든다. 순서는 무작위다."""
-    if size % len(QTYPES):
-        raise QuizError("문항 수는 유형 수(4)의 배수여야 합니다.")
+def build_quiz(
+    pool: list[Word], rng: random.Random, size: int = 20, qtypes: tuple[str, ...] = QTYPES
+) -> list[Question]:
+    """pool에서 중복 없이 size개 단어를 골라, 고른 유형(qtypes)에 고르게 나눠 문항을 만든다. 순서는 무작위다.
+
+    qtypes를 하나만 주면 모든 문항이 그 유형이다. 나누어떨어지지 않으면 앞 유형부터 한 문항씩 더 낸다.
+    """
+    if not qtypes or any(qtype not in QTYPES for qtype in qtypes):
+        raise QuizError("시험 유형이 올바르지 않습니다.")
     if len(pool) < size:
         raise QuizError(f"시험 문항을 만들 단어가 부족합니다. (필요 {size}개, 현재 {len(pool)}개)")
 
-    per_type = size // len(QTYPES)
+    base, extra = divmod(size, len(qtypes))
     order = list(pool)
     rng.shuffle(order)
     used: set[str] = set()
     questions: list[Question] = []
-    for qtype in QTYPES:
+    for position, qtype in enumerate(qtypes):
+        per_type = base + (1 if position < extra else 0)
         picked = 0
         for word in order:
             if picked == per_type:

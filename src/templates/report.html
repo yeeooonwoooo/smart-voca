@@ -1,17 +1,18 @@
 {% extends "base.html" %}
-{% block title %}보고서{% endblock %}
+{% block title %}학습 보고서{% endblock %}
 {% block content %}
 {% if error %}<div class="banner-error">{{ error }}</div>{% endif %}
+<p class="message"><a href="/results">시험 결과</a> / 학습 보고서</p>
+<div class="doc-icon" aria-hidden="true" style="margin-top:12px"><svg><use href="#i-doc"/></svg></div>
+<h1 class="doc-title">학습 보고서</h1>
+<p class="doc-sub">고른 기간의 공부 완료, 시험 점수, 정답률, 유형별 정답률, 틀린 단어를 PDF 파일 하나로 정리해요.</p>
 
-<section class="panel">
-  <h2>보고서 내려받기</h2>
-  <p class="message">고른 기간의 공부 완료, 시험 점수, 정답률, 유형별 정답률, 틀린 단어를 PDF 파일로 정리합니다.</p>
-  <form id="report-form" method="post" action="/report" class="form-grid">
-    <label for="start">시작일</label>
-    <input id="start" type="date" name="start" value="{{ default_start }}" required>
-    <label for="end">종료일</label>
-    <input id="end" type="date" name="end" value="{{ default_end }}" required>
-  </form>
-  <div class="actions"><button type="submit" form="report-form" class="primary">PDF 내려받기</button></div>
-</section>
+<form id="report-form" method="post" action="/report" class="card-form">
+  {% if g.user %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}
+  <div class="form-row">
+    <div class="field"><label for="start">시작일</label><input id="start" type="date" name="start" value="{{ default_start }}" required></div>
+    <div class="field"><label for="end">종료일</label><input id="end" type="date" name="end" value="{{ default_end }}" required></div>
+  </div>
+  <button type="submit" class="primary">PDF 내려받기</button>
+</form>
 {% endblock %}

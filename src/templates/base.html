@@ -2,28 +2,139 @@
 <html lang="ko">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  {% if g.user %}<meta name="csrf-token" content="{{ csrf_token() }}">{% endif %}
   <title>{% block title %}{% endblock %} · 스마트 보카</title>
+  {# 글꼴: Pretendard. 인터넷이 없으면 맑은 고딕으로 대신 보인다 #}
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-<body>
-  <header class="topbar">
-    <div class="topbar-inner">
-    <h1 class="brand"><a href="/"><span class="brand-mark" aria-hidden="true">S</span><span class="brand-text">스마트 보카</span></a></h1>
-    <nav aria-label="주 메뉴">
-      <a href="/" class="{{ 'active' if active == 'home' else '' }}" {{ 'aria-current=page' if active == 'home' }}>홈</a>
-      <a href="/today" class="{{ 'active' if active == 'today' else '' }}" {{ 'aria-current=page' if active == 'today' }}>오늘의 단어</a>
-      <a href="/calendar" class="{{ 'active' if active == 'calendar' else '' }}" {{ 'aria-current=page' if active == 'calendar' }}>캘린더</a>
-      <a href="/stats" class="{{ 'active' if active == 'stats' else '' }}" {{ 'aria-current=page' if active == 'stats' }}>학습 현황</a>
-      <a href="/results" class="{{ 'active' if active == 'results' else '' }}" {{ 'aria-current=page' if active == 'results' }}>시험 결과</a>
-      <a href="/report" class="{{ 'active' if active == 'report' else '' }}" {{ 'aria-current=page' if active == 'report' }}>보고서</a>
+<body class="{% block body_class %}{% endblock %}">
+{% include "_icons.html" %}
+
+{% set is_admin = g.user and g.user.role == 'admin' %}
+{% set menu = [
+  ('home', '/', '홈', 'i-home'),
+  ('today', '/today', '오늘의 단어', 'i-cards'),
+  ('calendar', '/calendar', '캘린더', 'i-cal'),
+  ('stats', '/stats', '학습 현황', 'i-chart'),
+  ('results', '/results', '시험 결과', 'i-check'),
+] %}
+{% set display = g.user.display_name if g.user else '나' %}
+
+{% block header %}
+{# 위쪽에 고정된 도구 막대. 메뉴에 마우스를 올리면(터치는 누르면) 아래로 펼쳐진다 #}
+{% set study_items = [
+  ('today', '/today', '오늘의 단어', '오늘 외울 단어 목록과 낱말카드', 'i-cards'),
+  ('today', '/today#cards', '낱말카드', '눌러서 뒤집으며 외우기', 'i-flip'),
+  ('quiz', '/quiz?kind=daily', '일일 시험', '오늘의 단어로 20문항', 'i-check'),
+  ('quiz', '/quiz?kind=weekly', '주간 시험', '지난 7일 단어로 20문항', 'i-clock'),
+] %}
+{% set record_items = [
+  ('calendar', '/calendar', '캘린더', '날짜별 공부와 틀린 단어', 'i-cal'),
+  ('stats', '/stats', '학습 현황', '공부한 날과 최근 점수', 'i-chart'),
+  ('results', '/results', '시험 결과', '회차별 점수와 유형별 정답률', 'i-doc'),
+  ('results', '/report', '학습 보고서', '기간을 골라 PDF로 받기', 'i-download'),
+] %}
+<header class="topnav">
+  <div class="topnav-inner">
+    <a class="logo" href="/" aria-label="스마트 보카 홈"><span class="logo-mark" aria-hidden="true">S</span>스마트 보카</a>
+    <nav class="topnav-menu" aria-label="주 메뉴">
+      <a class="top-link {{ 'active' if active == 'home' else '' }}" href="/" {{ 'aria-current=page' if active == 'home' }}>홈</a>
+      {% for group_key, group_label, items, actives in [
+        ('study', '학습하기', study_items, ['today', 'quiz']),
+        ('records', '기록 보기', record_items, ['calendar', 'stats', 'results']),
+      ] %}
+      <div class="dd" data-dd>
+        <button type="button" class="top-link dd-toggle {{ 'active' if active in actives else '' }}" aria-expanded="false" aria-haspopup="true">{{ group_label }}<svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
+        <div class="dd-panel" role="menu">
+          {% for key, href, label, desc, icon in items %}
+          <a role="menuitem" href="{{ href }}" class="dd-item"><span class="dd-icon"><svg aria-hidden="true"><use href="#{{ icon }}"/></svg></span><span><b>{{ label }}</b><small>{{ desc }}</small></span></a>
+          {% endfor %}
+        </div>
+      </div>
+      {% endfor %}
+      {% if is_admin %}
+      <div class="dd" data-dd>
+        <button type="button" class="top-link dd-toggle {{ 'active' if active in ['admin_users', 'admin_words'] else '' }}" aria-expanded="false" aria-haspopup="true">관리<svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
+        <div class="dd-panel" role="menu">
+          <a role="menuitem" href="/admin/users" class="dd-item"><span class="dd-icon"><svg aria-hidden="true"><use href="#i-users"/></svg></span><span><b>사용자 관리</b><small>계정, 역할, 학습 현황</small></span></a>
+          <a role="menuitem" href="/admin/words" class="dd-item"><span class="dd-icon"><svg aria-hidden="true"><use href="#i-book"/></svg></span><span><b>단어장 관리</b><small>단어 찾기, 고치기, 추가</small></span></a>
+        </div>
+      </div>
+      {% endif %}
     </nav>
+    {% if g.user %}
+    <div class="dd dd-right" data-dd>
+      <button type="button" class="dd-toggle profile-btn" aria-expanded="false" aria-haspopup="true" aria-label="내 메뉴"><span class="avatar">{{ display[:1] }}</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
+      <div class="dd-panel" role="menu">
+        <div class="profile-who"><span class="avatar big">{{ display[:1] }}</span><span><b>{{ display }}</b><small>{{ g.user.username }}{{ ' · 관리자' if is_admin }}</small></span></div>
+        <a role="menuitem" href="/account" class="dd-item compact"><span class="dd-icon"><svg aria-hidden="true"><use href="#i-user"/></svg></span><b>내 계정</b></a>
+        {% if is_admin %}
+        <a role="menuitem" href="/admin/users" class="dd-item compact mobile-only"><span class="dd-icon"><svg aria-hidden="true"><use href="#i-users"/></svg></span><b>사용자 관리</b></a>
+        <a role="menuitem" href="/admin/words" class="dd-item compact mobile-only"><span class="dd-icon"><svg aria-hidden="true"><use href="#i-book"/></svg></span><b>단어장 관리</b></a>
+        {% endif %}
+        <form method="post" action="/logout">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" role="menuitem" class="dd-item compact"><span class="dd-icon"><svg aria-hidden="true"><use href="#i-logout"/></svg></span><b>로그아웃</b></button>
+        </form>
+      </div>
     </div>
-  </header>
-  <main>
-    {% block content %}{% endblock %}
-  </main>
-  <script src="{{ url_for('static', filename='js/common.js') }}"></script>
-  {% block scripts %}{% endblock %}
+    {% elif not g.single_user %}
+    {# 로그인 전: 오른쪽에 로그인·회원가입 버튼 #}
+    <div class="topnav-auth">
+      <a class="button ghost" href="/login">로그인</a>
+      <a class="button primary" href="/signup">회원가입</a>
+    </div>
+    {% endif %}
+  </div>
+</header>
+{% endblock %}
+
+<main>
+  {% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<div class="toast {{ category if category != 'message' else '' }}" role="status">{{ message }}</div>{% endfor %}
+  {% endwith %}
+  {% block content %}{% endblock %}
+</main>
+
+{% block tabbar %}
+<nav class="tabbar" aria-label="주 메뉴">
+  {% for key, href, label, icon in menu %}
+  <a href="{{ href }}" class="{{ 'active' if active == key else '' }}" {{ 'aria-current=page' if active == key }}>
+    <svg aria-hidden="true"><use href="#{{ icon }}"/></svg><span>{{ label | replace('오늘의 ', '') | replace('학습 ', '') | replace('시험 ', '') }}</span>
+  </a>
+  {% endfor %}
+</nav>
+{% endblock %}
+
+<script src="{{ url_for('static', filename='js/common.js') }}"></script>
+<script>
+  // 드롭다운 메뉴: 마우스는 CSS의 :hover로 펼친다. 터치·키보드는 버튼을 눌러 열고 닫는다.
+  for (const menu of document.querySelectorAll("[data-dd]")) {
+    const toggle = menu.querySelector(".dd-toggle");
+    const setOpen = (open) => {
+      menu.classList.toggle("open", open);
+      toggle.setAttribute("aria-expanded", String(open));
+    };
+    toggle.addEventListener("click", () => {
+      const willOpen = !menu.classList.contains("open");
+      document.querySelectorAll("[data-dd].open").forEach((other) => other !== menu && other.classList.remove("open"));
+      setOpen(willOpen);
+    });
+    menu.addEventListener("mouseenter", () => toggle.setAttribute("aria-expanded", "true"));
+    menu.addEventListener("mouseleave", () => setOpen(false));
+    menu.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") { setOpen(false); toggle.focus(); }
+    });
+  }
+  document.addEventListener("click", (event) => {
+    for (const menu of document.querySelectorAll("[data-dd].open")) {
+      if (!menu.contains(event.target)) menu.classList.remove("open");
+    }
+  });
+</script>
+{% block scripts %}{% endblock %}
 </body>
 </html>

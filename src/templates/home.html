@@ -2,72 +2,104 @@
 {% block title %}홈{% endblock %}
 {% block content %}
 {% set has_words = view.words | length > 0 %}
-{% set remaining = (0 if view.study_done else 1) + (0 if view.daily_done else 1) + (1 if view.weekly_pending else 0) %}
-<section class="home-hero">
-  <p class="today-date">{{ view.date }}</p>
-  {% if not has_words %}
-  <h2>오늘은 볼 단어가 없어요</h2>
-  {% elif remaining == 0 %}
-  <h2>오늘 할 일을 <span class="hl">다 했어요</span></h2>
-  {% else %}
-  <h2>오늘 할 일 <span class="hl">{{ remaining }}개</span> 남았어요</h2>
+{% set steps_total = 3 if view.weekly_pending else 2 %}
+{% set steps_done = (1 if view.study_done else 0) + (1 if view.daily_done else 0) %}
+{% set remaining = steps_total - steps_done %}
+
+<section class="hello">
+  <p class="hello-date">{{ view.date }}</p>
+  <h1>{% if not has_words %}오늘은 볼 단어가 없어요{% elif remaining == 0 %}오늘 공부를 다 했어요{% else %}오늘은 어떻게 공부할까요?{% endif %}</h1>
+  {% if has_words %}
+  <p class="hello-sub">{% if remaining == 0 %}내일 새 단어 {{ view.count }}개가 기다려요.{% else %}남은 할 일 <b>{{ remaining }}개</b> · 외운 단어 {{ view.known_count }} / {{ view.count }}{% endif %}</p>
   {% endif %}
 </section>
 
-{% if view.message %}<div class="banner-error">{{ view.message }}</div>{% endif %}
+{% if view.message %}<div class="callout red"><svg aria-hidden="true"><use href="#i-info"/></svg><div class="grow">{{ view.message }}</div></div>{% endif %}
 
 {% if has_words %}
-<ol class="tasks">
-  <li class="task {{ 'done' if view.study_done else 'current' }}">
-    <div class="task-body">
-      <h3>오늘의 단어 {{ view.count }}개 외우기</h3>
-      <p class="task-sub" lang="en">{{ (view.words[:3] | map(attribute='english') | join(', ')) }}{% if view.count > 3 %} <span lang="ko">외 {{ view.count - 3 }}개</span>{% endif %}</p>
-    </div>
-    {% if view.study_done %}
-    <a class="button" href="/today">다시 보기</a>
-    {% else %}
-    <a class="button marker" href="/today">단어 보러 가기</a>
-    {% endif %}
-  </li>
-
-  <li class="task {{ 'done' if view.daily_done else ('current' if view.study_done else '') }}">
-    <div class="task-body">
-      <h3>일일 시험 20문항</h3>
-      <p class="task-sub">
-        {% if view.daily_done %}완료했어요. 틀린 단어는 캘린더에서 볼 수 있어요.
-        {% elif view.daily_ready %}오늘의 단어 중 20개를 4가지 유형으로 확인해요.
-        {% else %}오늘의 단어가 20개보다 적어서 열 수 없어요.{% endif %}
-      </p>
-    </div>
-    {% if view.daily_done %}
-    <a class="button" href="/calendar/{{ view.date }}">틀린 단어 보기</a>
-    {% elif view.daily_ready %}
-    <a class="button {{ 'primary' if view.study_done else '' }}" href="/quiz?kind=daily">시험 시작</a>
-    {% else %}
-    <span class="button disabled" aria-disabled="true">시험 시작</span>
-    {% endif %}
-  </li>
-
+<div class="modes">
+  <a class="mode mode-indigo" href="/today#cards">
+    <span class="mode-name">낱말카드</span>
+    <span class="mode-desc">뒤집으며 외우기</span>
+    <span class="mode-art" aria-hidden="true"><span class="mini-card back"></span><span class="mini-card" lang="en">{{ view.words[0].english }}</span></span>
+    <span class="mode-state">{{ '공부 완료' if view.study_done else '외운 단어 ' ~ view.known_count ~ '/' ~ view.count }}</span>
+  </a>
+  <a class="mode mode-sky" href="/today#list">
+    <span class="mode-name">단어 목록</span>
+    <span class="mode-desc">{{ view.count }}개 한눈에 보기</span>
+    <span class="mode-art list" aria-hidden="true">{% for word in view.words[:3] %}<span lang="en">{{ word.english }}</span>{% endfor %}</span>
+    <span class="mode-state">{{ (view.words[:3] | map(attribute='english') | join(', ')) }} 외 {{ view.count - 3 }}개</span>
+  </a>
+  {% if view.daily_done %}
+  <a class="mode mode-yellow done" href="/calendar/{{ view.date }}">
+    <span class="mode-name">일일 시험</span>
+    <span class="mode-desc">완료했어요</span>
+    <span class="mode-art ring" aria-hidden="true">✓</span>
+    <span class="mode-state">틀린 단어 보기</span>
+  </a>
+  {% elif view.daily_ready %}
+  <a class="mode mode-yellow" href="/quiz?kind=daily">
+    <span class="mode-name">일일 시험</span>
+    <span class="mode-desc">20문항 · 4가지 유형</span>
+    <span class="mode-art ring" aria-hidden="true">20</span>
+    <span class="mode-state">{{ '지금 시작하기' if view.study_done else '외운 뒤에 보면 좋아요' }}</span>
+  </a>
+  {% else %}
+  <div class="mode mode-yellow disabled" aria-disabled="true">
+    <span class="mode-name">일일 시험</span>
+    <span class="mode-desc">오늘의 단어가 20개보다 적어요</span>
+    <span class="mode-art ring" aria-hidden="true">–</span>
+  </div>
+  {% endif %}
   {% if view.weekly_pending %}
-  <li class="task current">
-    <div class="task-body">
-      <h3>주간 시험 20문항</h3>
-      <p class="task-sub">
-        {% if view.weekly_ready %}지난 7일 동안 본 단어에서 문제를 내요.
-        {% else %}지난 7일 단어가 20개보다 적어서 아직 열 수 없어요.{% endif %}
-      </p>
-    </div>
-    {% if view.weekly_ready %}
-    <a class="button primary" href="/quiz?kind=weekly">주간 시험 시작</a>
-    {% else %}
-    <span class="button disabled" aria-disabled="true">주간 시험 시작</span>
-    {% endif %}
+  {% if view.weekly_ready %}
+  <a class="mode mode-peach" href="/quiz?kind=weekly">
+    <span class="mode-name">주간 시험</span>
+    <span class="mode-desc">지난 7일 단어에서 20문항</span>
+    <span class="mode-art ring" aria-hidden="true">7일</span>
+    <span class="mode-state">오늘이 시험 날이에요</span>
+  </a>
+  {% else %}
+  <div class="mode mode-peach disabled" aria-disabled="true">
+    <span class="mode-name">주간 시험</span>
+    <span class="mode-desc">지난 7일 단어가 20개보다 적어요</span>
+    <span class="mode-art ring" aria-hidden="true">7일</span>
+  </div>
+  {% endif %}
+  {% elif next_weekly %}
+  <a class="mode mode-peach" href="/calendar">
+    <span class="mode-name">주간 시험</span>
+    <span class="mode-desc">{{ next_weekly.date }}</span>
+    <span class="mode-art ring" aria-hidden="true">D-{{ next_weekly.days_left }}</span>
+    <span class="mode-state">{{ next_weekly.days_left }}일 후에 열려요</span>
+  </a>
+  {% endif %}
+</div>
+
+<h2 class="section">오늘 할 일</h2>
+<ul class="todo">
+  <li class="{{ 'done' if view.study_done else 'current' }}">
+    <span class="check" aria-hidden="true"></span>
+    <div><h3>오늘의 단어 {{ view.count }}개 외우기</h3><p>다 외웠으면 '공부 완료'를 눌러 주세요.</p></div>
+    <a class="button {{ '' if view.study_done else 'primary' }}" href="/today">{{ '다시 보기' if view.study_done else '단어 외우기' }}</a>
+  </li>
+  <li class="{{ 'done' if view.daily_done else ('current' if view.study_done else '') }}">
+    <span class="check" aria-hidden="true"></span>
+    <div><h3>일일 시험 20문항</h3><p>{% if view.daily_done %}틀린 단어는 캘린더에서 다시 볼 수 있어요.{% else %}오늘의 단어 중 20개를 4가지 유형으로 확인해요.{% endif %}</p></div>
+    {% if view.daily_done %}<div class="todo-actions"><a class="button" href="/calendar/{{ view.date }}">틀린 단어 보기</a><a class="button" href="/quiz?kind=daily">다시 보기</a></div>
+    {% elif view.daily_ready %}<a class="button {{ 'primary' if view.study_done else '' }}" href="/quiz?kind=daily">시험 시작</a>
+    {% else %}<span class="button disabled" aria-disabled="true">시험 시작</span>{% endif %}
+  </li>
+  {% if view.weekly_pending %}
+  <li class="current">
+    <span class="check" aria-hidden="true"></span>
+    <div><h3>주간 시험 20문항</h3><p>{% if view.weekly_ready %}지난 7일 동안 본 단어에서 문제를 내요.{% else %}지난 7일 단어가 20개보다 적어서 아직 열 수 없어요.{% endif %}</p></div>
+    {% if view.weekly_ready %}<a class="button primary" href="/quiz?kind=weekly">주간 시험 시작</a>{% else %}<span class="button disabled" aria-disabled="true">주간 시험 시작</span>{% endif %}
   </li>
   {% endif %}
-</ol>
-
-{% if not view.weekly_pending and next_weekly %}
-<p class="home-foot">다음 주간 시험은 {{ next_weekly.date }}, {{ next_weekly.days_left }}일 후예요.</p>
+</ul>
 {% endif %}
-{% endif %}
+{% endblock %}
+{% block scripts %}
+{% if view.all_done %}<script>showTodayDone({{ view.date | tojson }});</script>{% endif %}
 {% endblock %}

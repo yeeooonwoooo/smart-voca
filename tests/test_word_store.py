@@ -55,6 +55,14 @@ class WordStoreTest(unittest.TestCase):
         self.assertEqual([word.review_status for word in load_word_csv(backup)], ["미검토"] * 3)
         self.assertEqual(load_word_csv(self.path)[2].review_status, "검토 완료")
 
+    def test_backup_is_overwritten_not_piled_up(self) -> None:
+        # 2026-11-13: 여러 번 고쳐도 백업 파일은 하나만 남고, 바로 전 상태를 담는다
+        make_book(self.path, 3, reviewed=0)
+        update_review_status(self.path, "word000", "검토 완료")
+        backup = update_review_status(self.path, "word001", "검토 완료")
+        self.assertEqual(len(list(self.path.parent.glob("_backup_*"))), 1)
+        self.assertEqual([word.review_status for word in load_word_csv(backup)], ["검토 완료", "미검토", "미검토"])
+
     def test_update_unknown_word_fails(self) -> None:
         make_book(self.path, 1)
         with self.assertRaises(WordFileError):

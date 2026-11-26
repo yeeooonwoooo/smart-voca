@@ -1,9 +1,8 @@
 {% extends "base.html" %}
 {% block title %}{{ title }}{% endblock %}
 {% block content %}
-<section class="panel">
-  <h2>{{ title }}</h2>
-  <p class="error">{{ message }}</p>
-  <p class="message">단어장을 고친 뒤 <a href="/today">오늘의 단어</a>에서 다시 열어 주세요.</p>
-</section>
+<div class="doc-icon" aria-hidden="true"><svg><use href="#i-info"/></svg></div>
+<h1 class="doc-title">{{ title }}</h1>
+<div class="callout red"><svg aria-hidden="true"><use href="#i-info"/></svg><div class="grow">{{ message }}</div></div>
+<p class="message">{% if title == '단어장 오류' %}단어장을 고친 뒤 <a href="/today">오늘의 단어</a>에서 다시 열어 주세요.{% else %}<a href="/">홈으로 돌아가기</a>{% endif %}</p>
 {% endblock %}

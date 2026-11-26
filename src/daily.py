@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# 2026-11-11 - 스마트보카 - 날짜별 오늘의 단어 선택(단어장 순서, 중복 없음), 주간 주기와 풀 계산 (ADR-04, ADR-09)
+# 2026-11-13 - 스마트보카 - 날짜별 오늘의 단어 선택(무작위, 한 바퀴 안에서 중복 없음), 주간 주기와 풀 계산 (ADR-04, ADR-09 변경)
 # 파일 위치: src/daily.py
 
 from __future__ import annotations
 
+import random
 from datetime import date, timedelta
 
 from progress_store import day_record, get_day
 from word_store import Word
 
-DAILY_SIZE = 50
+DAILY_SIZE = 30  # 하루에 외울 단어 수 (2026-11-26: 50 → 30)
 QUIZ_SIZE = 20
 WEEK_DAYS = 7
 
@@ -20,11 +21,13 @@ def todays_words(
     reviewed: list[Word],
     all_words: dict[str, Word],
     day: date,
+    rng: random.Random | None = None,
 ) -> list[Word]:
     """그날의 오늘의 단어 목록을 돌려준다.
 
     - 이미 정해진 날이면 저장된 목록을 그대로 돌려준다 (다시 열어도 같은 목록).
-    - 처음이면 아직 나오지 않은 검토 완료 단어를 단어장 순서대로 앞에서부터 고른다 (ADR-09).
+    - 처음이면 아직 나오지 않은 검토 완료 단어 중에서 무작위로 고른다. 화면 순서도 고른 순서(무작위)다.
+      (2026-11-13 변경: 단어장 순서대로 고르면 알파벳 순으로만 나와서 무작위로 바꿨다. ADR-09 갱신 필요)
     - 한 바퀴를 다 쓰면 나온 목록을 비우고 처음부터 다시 고른다.
     - 고른 결과는 state에 기록한다. 호출한 쪽에서 write_state로 저장해야 한다.
     """
@@ -33,12 +36,13 @@ def todays_words(
         return [all_words[key] for key in record["words"] if key in all_words]
 
     shown = set(state["shown"])
-    candidates = sorted((word for word in reviewed if word.key not in shown), key=lambda word: word.position)
+    candidates = [word for word in reviewed if word.key not in shown]
     if reviewed and not candidates:
         state["shown"] = []
-        candidates = sorted(reviewed, key=lambda word: word.position)
+        candidates = list(reviewed)
 
-    chosen = candidates[:DAILY_SIZE]
+    picker = rng or random.Random()
+    chosen = picker.sample(candidates, min(DAILY_SIZE, len(candidates)))
     if not chosen:
         return []
 

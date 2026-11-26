@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}단어장 관리{% endblock %}
+{% block content %}
+<div class="doc-icon" aria-hidden="true"><svg><use href="#i-book"/></svg></div>
+<h1 class="doc-title">단어장</h1>
+<dl class="props">
+  {% for name in statuses %}
+  <dt>{{ name }}</dt><dd><span class="tag {{ {'검토 완료': 'green', '미검토': '', '수정 필요': 'red'}[name] }}">{{ counts[name] }}개</span></dd>
+  {% endfor %}
+</dl>
+<div class="callout"><svg aria-hidden="true"><use href="#i-info"/></svg><div class="grow">시험과 오늘의 단어에는 <b>검토 완료</b> 단어만 나와요. 고치면 바꾸기 전 단어장을 같은 폴더에 백업해요.</div></div>
+
+<form class="toolbar-row" method="get" action="/admin/words">
+  <input type="search" name="q" value="{{ query }}" placeholder="영어나 뜻으로 찾기" aria-label="단어 찾기">
+  <select name="status" aria-label="검토 상태">
+    <option value="">모든 상태</option>
+    {% for name in statuses %}<option value="{{ name }}" {{ 'selected' if status == name }}>{{ name }}</option>{% endfor %}
+  </select>
+  <button type="submit">찾기</button>
+  <span style="flex:1"></span>
+  <a class="button primary" href="/admin/words/edit">새 단어</a>
+</form>
+
+<p class="message" style="font-size:14px;margin-bottom:6px">{{ total }}개{% if query or status %} 찾음{% endif %}</p>
+<div class="table-wrap">
+<table class="wide">
+  <tr><th>영어</th><th>뜻</th><th>발음</th><th>예문</th><th>상태</th><th></th></tr>
+  {% for word in words %}
+  <tr>
+    <td class="en" lang="en">{{ word.english }}</td>
+    <td>{{ word.meaning_text }}</td>
+    <td class="message" style="font-family:var(--font-ipa);font-size:13px">{{ word.pronunciation or '-' }}</td>
+    <td class="message" lang="en" style="font-size:14px">{{ word.example or '-' }}</td>
+    <td><span class="tag {{ {'검토 완료': 'green', '미검토': '', '수정 필요': 'red'}[word.review_status] }}">{{ word.review_status }}</span></td>
+    <td class="actions-cell"><a class="button ghost" href="/admin/words/edit?english={{ word.english | urlencode }}">고치기</a></td>
+  </tr>
+  {% else %}
+  <tr><td colspan="6" class="message">찾는 단어가 없어요.</td></tr>
+  {% endfor %}
+</table>
+</div>
+{% if pages > 1 %}
+<nav class="pager" aria-label="쪽 이동">
+  {% if page > 1 %}<a class="button ghost" href="?q={{ query | urlencode }}&status={{ status | urlencode }}&page={{ page - 1 }}">‹ 이전</a>{% endif %}
+  <span>{{ page }} / {{ pages }}</span>
+  {% if page < pages %}<a class="button ghost" href="?q={{ query | urlencode }}&status={{ status | urlencode }}&page={{ page + 1 }}">다음 ›</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

@@ -10,6 +10,7 @@ import unittest
 from datetime import date
 from pathlib import Path
 
+from daily import DAILY_SIZE
 from helpers import make_book
 from report import FONT_PATH
 from web_app import create_app
@@ -43,13 +44,44 @@ class FlowTest(unittest.TestCase):
             result = self.client.post("/api/quiz/answer", json={"session": session, "answer": first_answer_fn}).get_json()
         return result
 
-    def test_today_page_lists_fifty_words(self) -> None:
+    def test_today_page_lists_daily_size_words(self) -> None:
         view = self.service.today_view(self.now)
-        self.assertEqual(view["count"], 50)
-        self.assertEqual(len({word["english"] for word in view["words"]}), 50)
+        self.assertEqual(view["count"], DAILY_SIZE)
+        self.assertEqual(len({word["english"] for word in view["words"]}), DAILY_SIZE)
         self.assertEqual(view["words"][0]["pronunciation"], "-")
         self.assertTrue(view["daily_ready"])
         self.assertEqual(self.client.get("/").status_code, 200)
+
+    def test_known_words_are_saved_and_counted(self) -> None:
+        first = self.service.today_view(self.now)["words"][0]["english"]
+        result = self.client.post("/api/today/known", json={"english": first, "known": True}).get_json()
+        self.assertEqual(result["known_count"], 1)
+        view = self.service.today_view(self.now)
+        self.assertTrue(view["words"][0]["known"])
+        self.assertFalse(view["words"][1]["known"])
+        self.assertEqual(view["known_count"], 1)
+        # 해제하면 다시 0개
+        self.client.post("/api/today/known", json={"english": first.upper(), "known": False})
+        self.assertEqual(self.service.today_view(self.now)["known_count"], 0)
+
+    def test_known_rejects_word_not_in_today_list(self) -> None:
+        response = self.client.post("/api/today/known", json={"english": "not-a-word", "known": True})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("error", response.get_json())
+
+    def test_abandoned_quiz_is_not_counted(self) -> None:
+        started = self.client.post("/api/quiz/start", json={"kind": "daily"}).get_json()
+        for _ in range(5):
+            self.client.post("/api/quiz/answer", json={"session": started["session"], "answer": "x"})
+        self.assertEqual(self.service.results(), [])
+        self.assertEqual(self.service.day_detail(self.now)["sessions"], [])
+        # 그만둔 뒤에도 일일 시험은 다시 볼 수 있다
+        self.assertTrue(self.service.today_view(self.now)["daily_ready"])
+
+    def test_quiz_page_is_focus_mode(self) -> None:
+        page = self.client.get("/quiz?kind=daily").get_data(as_text=True)
+        self.assertNotIn('aria-current=page', page)
+        self.assertIn("그만두기", page)
 
     def test_study_done_marks_calendar(self) -> None:
         self.client.post("/today/study-done")
@@ -74,6 +106,54 @@ class FlowTest(unittest.TestCase):
         page = self.client.get("/calendar/2026-11-01")
         self.assertEqual(page.status_code, 200)
 
+    def test_today_complete_after_study_and_daily_quiz(self) -> None:
+        # 2026-11-26: 오늘 할 일을 다 끝낸 시험이면 결과에 today_complete가 True, 홈에 축하 문구를 띄운다
+        self.client.post("/today/study-done")
+        self.assertFalse(self.service.today_view(self.now)["all_done"])
+        started = self.client.post("/api/quiz/start", json={"kind": "daily"}).get_json()
+        result = self.answer_all(started["session"], "정답아님")
+        self.assertTrue(result["summary"]["today_complete"])
+        self.assertEqual(result["summary"]["date"], "2026-11-01")
+        self.assertTrue(self.service.today_view(self.now)["all_done"])
+        self.assertIn("showTodayDone", self.client.get("/").get_data(as_text=True))
+
+    def test_quiz_alone_does_not_complete_today(self) -> None:
+        started = self.client.post("/api/quiz/start", json={"kind": "daily"}).get_json()
+        result = self.answer_all(started["session"], "정답아님")
+        self.assertFalse(result["summary"]["today_complete"])
+        self.assertNotIn("showTodayDone(", self.client.get("/").get_data(as_text=True))
+        # 시험을 먼저 보고 나중에 공부 완료를 눌러도 다 한 것으로 본다
+        self.client.post("/today/study-done")
+        self.assertTrue(self.service.today_view(self.now)["all_done"])
+
+    def test_quiz_can_be_retaken_with_chosen_type(self) -> None:
+        # 2026-11-26: 다 본 시험도 다시 볼 수 있고, 유형 하나를 골라 볼 수 있다
+        self.client.post("/today/study-done")
+        first = self.client.post("/api/quiz/start", json={"kind": "daily"}).get_json()
+        self.assertEqual(first["mode"], "mixed")
+        done = self.answer_all(first["session"], "x")
+        self.assertTrue(done["summary"]["today_complete"])
+        again = self.client.post("/api/quiz/start", json={"kind": "daily", "mode": "ox"})
+        self.assertEqual(again.status_code, 200)
+        again = again.get_json()
+        self.assertEqual(again["question"]["qtype"], "ox")
+        result = self.answer_all(again["session"], "O")
+        self.assertEqual(result["summary"]["mode_label"], "OX")
+        # 다시 본 시험으로는 축하를 또 하지 않는다
+        self.assertFalse(result["summary"]["today_complete"])
+        self.assertEqual(len(self.service.day_detail(self.now)["sessions"]), 2)
+
+    def test_static_files_have_version_in_url(self) -> None:
+        # 2026-11-26: 고친 js가 브라우저 캐시 때문에 안 보이는 일이 없도록 주소에 수정 시각을 붙인다
+        page = self.client.get("/quiz?kind=daily").get_data(as_text=True)
+        self.assertRegex(page, r"/static/js/quiz\.js\?v=\d+")
+        self.assertRegex(page, r"/static/style\.css\?v=\d+")
+        self.assertEqual(self.client.get("/static/js/quiz.js?v=1").status_code, 200)
+
+    def test_unknown_quiz_type_is_refused(self) -> None:
+        response = self.client.post("/api/quiz/start", json={"kind": "daily", "mode": "essay"})
+        self.assertEqual(response.status_code, 400)
+
     def test_home_shows_todo_and_today_page_moved(self) -> None:
         home = self.client.get("/").get_data(as_text=True)
         self.assertIn("오늘 할 일", home)
@@ -83,7 +163,7 @@ class FlowTest(unittest.TestCase):
         # 공부 완료 후에는 오늘의 단어 화면으로 돌아온다
         response = self.client.post("/today/study-done")
         self.assertTrue(response.headers["Location"].endswith("/today"))
-        self.assertIn("1개</span> 남았어요", self.client.get("/").get_data(as_text=True))
+        self.assertIn("남은 할 일 <b>1개</b>", self.client.get("/").get_data(as_text=True))
 
     def test_wrong_word_summary_shows_real_meaning(self) -> None:
         # 한→영 문항은 문제 자체가 뜻이고, OX 문항은 다른 단어의 뜻을 보여 줄 수 있다.
@@ -95,11 +175,12 @@ class FlowTest(unittest.TestCase):
         for item in result["summary"]["wrong"]:
             self.assertEqual(item["meaning"], book[item["english"]])
 
-    def test_daily_quiz_only_once_per_day(self) -> None:
+    def test_daily_quiz_can_be_taken_again_same_day(self) -> None:
+        # 2026-11-26 변경: 예전에는 하루 한 번만 볼 수 있었지만, 이제 다 본 뒤에도 다시 볼 수 있다
         started = self.client.post("/api/quiz/start", json={"kind": "daily"}).get_json()
         self.answer_all(started["session"], "x")
         response = self.client.post("/api/quiz/start", json={"kind": "daily"})
-        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.status_code, 200)
 
     def test_weekly_quiz_only_on_due_day(self) -> None:
         self.client.post("/api/quiz/start", json={"kind": "daily"})

@@ -1,7 +1,14 @@
 # 개인 학습 기록 (진도, 이력, 생성된 보고서)
+# 로그인 도입 후: 계정 파일, 사용자별 기록 폴더, 세션 비밀키
+data/users.json
+data/users/
+data/.secret_key
 data/progress.json
 data/history.jsonl
 data/reports/
+
+# 단어장 백업 (고칠 때마다 덮어쓰는 바로 전 상태 한 개, 깃에는 올리지 않음)
+data/books/_backup_*
 
 # 임시 파일과 파이썬 캐시
 *.tmp
@@ -13,3 +20,6 @@ __pycache__/
 
 # 옛 버전 개인 학습 기록 백업 (커밋 제외)
 data/_backup_v1.8/
+
+# 테스트 캐시
+.pytest_cache/

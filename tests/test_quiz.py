@@ -8,7 +8,10 @@ import random
 import unittest
 
 from helpers import make_book  # noqa: F401  (경로 설정)
-from quiz import QTYPE_BLANK, QTYPE_EN_TO_KO, QTYPE_KO_TO_EN, QTYPE_OX, QuizError, build_quiz, grade, supports_blank
+from quiz import (
+    QTYPE_BLANK, QTYPE_EN_TO_KO, QTYPE_KO_TO_EN, QTYPE_OX, QTYPES, QUIZ_MODE_MIXED, QUIZ_MODES,
+    QuizError, build_quiz, grade, supports_blank,
+)
 from word_store import Word
 
 
@@ -95,6 +98,21 @@ class GradeTest(unittest.TestCase):
                 self.assertTrue(grade(question, question.correct_answer.lower()))
                 wrong = "X" if question.correct_answer == "O" else "O"
                 self.assertFalse(grade(question, wrong))
+
+
+    def test_single_type_mode_uses_only_that_type(self) -> None:
+        # 2026-11-26: 유형 하나만 고르면 20문항이 모두 그 유형이다
+        for qtype in QTYPES:
+            questions = build_quiz(sample_pool(50), random.Random(9), 20, (qtype,))
+            self.assertEqual(len(questions), 20)
+            self.assertEqual({q.qtype for q in questions}, {qtype})
+            self.assertEqual(len({q.word_key for q in questions}), 20)
+
+    def test_mixed_mode_is_every_type_and_bad_type_is_refused(self) -> None:
+        questions = build_quiz(sample_pool(50), random.Random(10), 20, QUIZ_MODES[QUIZ_MODE_MIXED])
+        self.assertEqual({q.qtype for q in questions}, set(QTYPES))
+        with self.assertRaises(QuizError):
+            build_quiz(sample_pool(50), random.Random(10), 20, ("essay",))
 
 
 if __name__ == "__main__":

@@ -1,36 +1,35 @@
 {% extends "base.html" %}
 {% block title %}학습 현황{% endblock %}
 {% block content %}
-<section class="panel">
-  <h2>학습 현황</h2>
-  <div class="stat-grid">
-    <div class="stat"><div class="stat-label">공부한 날</div><div class="stat-value">{{ view.study_days }}<small>일</small></div></div>
-    <div class="stat"><div class="stat-label">오늘 공부</div><div class="stat-value {{ 'ok' if view.today.study_done else 'todo' }}">{{ '완료' if view.today.study_done else '아직' }}</div></div>
-    <div class="stat"><div class="stat-label">오늘 일일 시험</div><div class="stat-value {{ 'ok' if view.today.daily_done else 'todo' }}">{{ '완료' if view.today.daily_done else '아직' }}</div></div>
-    <div class="stat">
-      <div class="stat-label">다음 주간 시험</div>
-      <div class="stat-value">
-        {% if view.next_weekly %}{% if view.next_weekly.days_left == 0 %}오늘{% else %}{{ view.next_weekly.days_left }}<small>일 후</small>{% endif %}{% else %}<span class="todo">아직 없음</span>{% endif %}
-      </div>
-      {% if view.next_weekly %}<div class="stat-label">{{ view.next_weekly.date }}</div>{% endif %}
-    </div>
-    <div class="stat"><div class="stat-label">검토 완료 단어</div><div class="stat-value">{{ view.review.reviewed }}<small> / {{ view.review.total }}</small></div></div>
-  </div>
-</section>
+<div class="doc-icon" aria-hidden="true"><svg><use href="#i-chart"/></svg></div>
+<h1 class="doc-title">학습 현황</h1>
+<p class="doc-sub">공부한 날과 시험 기록을 한눈에 봐요.</p>
 
-<section class="panel">
-  <h2>최근 시험 결과</h2>
-  {% if view.recent_results %}
-  <div class="table-wrap">
-  <table>
-    <tr><th>날짜</th><th>시험 종류</th><th>점수</th></tr>
-    {% for session in view.recent_results %}
-    <tr><td class="num"><a href="/calendar/{{ session.date }}">{{ session.date }}</a></td><td class="nowrap">{{ session.kind_label }}</td><td class="score">{{ session.correct }} / {{ session.total }}</td></tr>
-    {% endfor %}
-  </table>
+<div class="stat-grid">
+  <div class="stat"><div class="stat-label">공부한 날</div><div class="stat-value">{{ view.study_days }}<small>일</small></div></div>
+  <div class="stat"><div class="stat-label">오늘 공부</div><div class="stat-value {{ 'ok' if view.today.study_done else 'todo' }}">{{ '완료' if view.today.study_done else '아직' }}</div></div>
+  <div class="stat"><div class="stat-label">오늘 일일 시험</div><div class="stat-value {{ 'ok' if view.today.daily_done else 'todo' }}">{{ '완료' if view.today.daily_done else '아직' }}</div></div>
+  <div class="stat">
+    <div class="stat-label">다음 주간 시험</div>
+    <div class="stat-value">
+      {% if view.next_weekly %}{% if view.next_weekly.days_left == 0 %}오늘{% else %}{{ view.next_weekly.days_left }}<small>일 후</small>{% endif %}{% else %}<span class="todo">아직 없음</span>{% endif %}
+    </div>
+    {% if view.next_weekly %}<div class="stat-label">{{ view.next_weekly.date }}</div>{% endif %}
   </div>
-  {% else %}
-  <p class="message">아직 완료한 시험이 없습니다. <a href="/today">오늘의 단어</a>에서 일일 시험을 시작해 보세요.</p>
-  {% endif %}
-</section>
+  <div class="stat"><div class="stat-label">검토 완료 단어</div><div class="stat-value">{{ view.review.reviewed }}<small> / {{ view.review.total }}</small></div></div>
+</div>
+
+<h2 class="section">최근 시험 결과</h2>
+{% if view.recent_results %}
+<div class="table-wrap">
+<table>
+  <tr><th>날짜</th><th>종류</th><th>점수</th></tr>
+  {% for session in view.recent_results %}
+  <tr><td class="num"><a href="/calendar/{{ session.date }}">{{ session.date }}</a></td><td class="nowrap"><span class="tag {{ 'blue' if session.kind == 'daily' else 'purple' }}">{{ session.kind_label }}</span></td><td class="score">{{ session.correct }} / {{ session.total }}</td></tr>
+  {% endfor %}
+</table>
+</div>
+{% else %}
+<p class="message">아직 완료한 시험이 없어요. <a href="/today">오늘의 단어</a>에서 일일 시험을 시작해 보세요.</p>
+{% endif %}
 {% endblock %}

@@ -5,40 +5,42 @@
 {% if prev_month == 0 %}{% set prev_month = 12 %}{% set prev_year = view.year - 1 %}{% endif %}
 {% set next_month = view.month + 1 %}{% set next_year = view.year %}
 {% if next_month == 13 %}{% set next_month = 1 %}{% set next_year = view.year + 1 %}{% endif %}
-<section class="panel">
-  <div class="cal-head">
-    <h2>{{ view.year }}년 {{ view.month }}월</h2>
-    <div class="cal-nav">
-      <a class="button" href="/calendar?year={{ prev_year }}&month={{ prev_month }}" aria-label="이전 달">‹ 이전 달</a>
-      <a class="button" href="/calendar">이번 달</a>
-      <a class="button" href="/calendar?year={{ next_year }}&month={{ next_month }}" aria-label="다음 달">다음 달 ›</a>
-    </div>
+<div class="doc-icon" aria-hidden="true"><svg><use href="#i-cal"/></svg></div>
+<h1 class="doc-title">캘린더</h1>
+<p class="doc-sub">날짜를 누르면 그날의 단어와 틀린 문항을 볼 수 있어요.</p>
+
+<div class="cal-head">
+  <h2>{{ view.year }}년 {{ view.month }}월</h2>
+  <div class="cal-nav">
+    <a class="button ghost" href="/calendar?year={{ prev_year }}&month={{ prev_month }}" aria-label="이전 달">‹</a>
+    <a class="button ghost" href="/calendar">오늘</a>
+    <a class="button ghost" href="/calendar?year={{ next_year }}&month={{ next_month }}" aria-label="다음 달">›</a>
   </div>
-  <ul class="legend">
-    <li><span class="dot" aria-hidden="true"></span>공부 완료</li>
-    <li><span class="chip quiz" aria-hidden="true">✓</span>시험 완료</li>
-    <li><span class="chip wrong" aria-hidden="true">✗ 3</span>틀린 문항 수</li>
-  </ul>
-  <div class="table-wrap">
-  <table class="calendar">
-    <tr><th>일</th><th>월</th><th>화</th><th>수</th><th>목</th><th>금</th><th>토</th></tr>
-    {% for week in view.weeks %}
-    <tr>
-      {% for cell in week %}
-      <td class="{{ 'outside' if not cell.in_month else '' }} {{ 'today' if cell.date == today else '' }}">
-        <a href="/calendar/{{ cell.date }}" aria-label="{{ cell.date }}{{ ', 공부 완료' if cell.study_done }}{{ ', ' ~ (cell.quiz_kinds | join(', ')) ~ ' 완료' if cell.quiz_kinds }}{{ ', 틀린 문항 ' ~ cell.wrong_count ~ '개' if cell.wrong_count }}">
-          <span class="day-number">{{ cell.day }}</span>
-          <span class="day-marks">
-            {% if cell.study_done %}<span class="dot" title="공부 완료"></span>{% endif %}
-            {% for kind in cell.quiz_kinds %}<span class="chip quiz" title="{{ kind }} 완료">✓<span class="chip-label"> {{ kind | replace(' 시험', '') }}</span></span>{% endfor %}
-            {% if cell.wrong_count %}<span class="chip wrong" title="틀린 문항 수">✗ {{ cell.wrong_count }}</span>{% endif %}
-          </span>
-        </a>
-      </td>
-      {% endfor %}
-    </tr>
+</div>
+<ul class="legend">
+  <li><span class="chip study">공부</span>공부 완료</li>
+  <li><span class="chip quiz">일일</span>시험 완료</li>
+  <li><span class="chip wrong">✗ 3</span>틀린 문항 수</li>
+</ul>
+<div class="table-wrap">
+<table class="calendar">
+  <tr><th>일</th><th>월</th><th>화</th><th>수</th><th>목</th><th>금</th><th>토</th></tr>
+  {% for week in view.weeks %}
+  <tr>
+    {% for cell in week %}
+    <td class="{{ 'outside' if not cell.in_month else '' }} {{ 'today' if cell.date == today else '' }}">
+      <a href="/calendar/{{ cell.date }}" aria-label="{{ cell.date }}{{ ', 공부 완료' if cell.study_done }}{{ ', ' ~ (cell.quiz_kinds | join(', ')) ~ ' 완료' if cell.quiz_kinds }}{{ ', 틀린 문항 ' ~ cell.wrong_count ~ '개' if cell.wrong_count }}">
+        <span class="day-number">{{ cell.day }}</span>
+        <span class="day-marks">
+          {% if cell.study_done %}<span class="chip study" title="공부 완료">✓<span class="chip-label"> 공부</span></span>{% endif %}
+          {% for kind in cell.quiz_kinds %}<span class="chip quiz" title="{{ kind }} 완료">✓<span class="chip-label"> {{ kind | replace(' 시험', '') }}</span></span>{% endfor %}
+          {% if cell.wrong_count %}<span class="chip wrong" title="틀린 문항 수">✗ {{ cell.wrong_count }}</span>{% endif %}
+        </span>
+      </a>
+    </td>
     {% endfor %}
-  </table>
-  </div>
-</section>
+  </tr>
+  {% endfor %}
+</table>
+</div>
 {% endblock %}

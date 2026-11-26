@@ -1,0 +1,21 @@
+# 2026-11-13 - 스마트보카 - 깃허브에 올릴 때마다 테스트를 자동으로 돌린다
+# 파일 위치: .github/workflows/tests.yml
+# 결과는 깃허브 저장소의 Actions 탭에서 볼 수 있다 (초록 체크 = 통과).
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 패키지 설치
+        run: pip install -r requirements.txt
+      - name: 테스트 실행
+        run: python -m unittest discover -s tests -v

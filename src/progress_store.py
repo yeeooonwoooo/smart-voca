@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# 2026-11-11 - 스마트보카 - 진도 파일(날짜별 오늘의 단어, 공부 완료, 시험 완료, 출제 순환 상태) 읽기·쓰기 (ADR-02)
+# 2026-11-11 - 스마트보카 - 진도 파일(날짜별 오늘의 단어, 외운 단어, 공부 완료, 시험 완료, 출제 순환 상태) 읽기·쓰기 (ADR-02)
 # 파일 위치: src/progress_store.py
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ def day_record(state: dict, day: date) -> dict:
     """그날의 기록. 없으면 만들어서 돌려준다 (호출한 쪽에서 write_state로 저장해야 한다)."""
     key = day.isoformat()
     if key not in state["days"]:
-        state["days"][key] = {"words": [], "study_done": False, "quiz_done": []}
+        state["days"][key] = {"words": [], "study_done": False, "quiz_done": [], "known": []}
     return state["days"][key]
 
 

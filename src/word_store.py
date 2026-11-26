@@ -10,7 +10,6 @@ import os
 import shutil
 import tempfile
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 
 CSV_ENCODING = "utf-8-sig"
@@ -98,10 +97,13 @@ def load_word_csv(path: Path | str) -> list[Word]:
 
 
 def make_backup(path: Path | str) -> Path:
-    """단어장을 같은 폴더에 `_backup_원래이름_yymmdd_HHMMSS.csv`로 복사한다 (NFR-03). 복사본 경로를 돌려준다."""
+    """단어장을 같은 폴더의 `_backup_원래이름.csv` 하나에 덮어써서 복사한다 (NFR-03). 복사본 경로를 돌려준다.
+
+    2026-11-13 변경: 고칠 때마다 날짜별 파일이 쌓이지 않도록 '바로 전 상태' 한 개만 남긴다.
+    백업 파일은 .gitignore로 깃에 올리지 않는다.
+    """
     source = Path(path)
-    stamp = datetime.now().strftime("%y%m%d_%H%M%S")
-    backup = source.with_name(f"_backup_{source.stem}_{stamp}{source.suffix}")
+    backup = source.with_name(f"_backup_{source.stem}{source.suffix}")
     shutil.copy2(source, backup)
     return backup
 
@@ -130,6 +132,61 @@ def update_review_status(path: Path | str, english: str, status: str) -> Path:
             _write_rows_atomic(file_path, rows)
             return backup
     raise WordFileError(f"단어장에 없는 단어입니다: {english}")
+
+
+def save_word(path: Path | str, original_english: str | None, fields: dict) -> Path:
+    """관리 화면용: 단어 한 개를 고치거나(original_english가 있을 때) 맨 끝에 새로 넣는다.
+
+    fields 키: english, meanings(문자열, "/"로 구분), pronunciation, example1, review_status.
+    바꾸기 전에 백업을 만들고, 백업 경로를 돌려준다. 열이 없으면 BOOK_COLUMNS 순서로 덧붙인다.
+    """
+    english = fields.get("english", "").strip()
+    meanings = [part.strip() for part in fields.get("meanings", "").split(MEANING_SEPARATOR) if part.strip()]
+    status = fields.get("review_status", "").strip() or STATUS_UNREVIEWED
+    if not english:
+        raise WordFileError("영어 단어를 입력해 주세요.")
+    if not meanings:
+        raise WordFileError("한국어 뜻을 입력해 주세요.")
+    if status not in REVIEW_STATUSES:
+        raise WordFileError(f"검토 상태는 {', '.join(REVIEW_STATUSES)} 중 하나여야 합니다.")
+    values = {
+        "english": english,
+        "meanings": MEANING_SEPARATOR.join(meanings),
+        "pronunciation": fields.get("pronunciation", "").strip(),
+        "example1": fields.get("example1", "").strip(),
+        "review_status": status,
+    }
+
+    file_path = Path(path)
+    rows = _read_rows(file_path)
+    header = [cell.strip().lower() for cell in rows[0]]
+    for column in BOOK_COLUMNS:
+        if column not in header:
+            header.append(column)
+            rows[0].append(column)
+    english_index = header.index("english")
+
+    target = None
+    for row in rows[1:]:
+        key = _cell(row, english_index).casefold()
+        if original_english is not None and key == original_english.casefold():
+            target = row
+        elif key == english.casefold():
+            raise WordFileError(f"이미 단어장에 있는 단어입니다: {english}")
+    if original_english is not None and target is None:
+        raise WordFileError(f"단어장에 없는 단어입니다: {original_english}")
+    if target is None:
+        target = []
+        rows.append(target)
+
+    while len(target) < len(header):
+        target.append("")
+    for column, value in values.items():
+        target[header.index(column)] = value
+
+    backup = make_backup(file_path)
+    _write_rows_atomic(file_path, rows)
+    return backup
 
 
 def _read_rows(path: Path) -> list[list[str]]:

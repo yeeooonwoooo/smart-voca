@@ -14,7 +14,7 @@ from pathlib import Path
 from daily import DAILY_SIZE, QUIZ_SIZE, next_weekly_date, todays_words, weekly_due_date, weekly_pool
 from history_store import EVENT_QUIZ, EVENT_STUDY, append_history, filter_period, read_history
 from progress_store import day_record, get_day, read_state, write_state
-from quiz import QTYPE_LABELS, Question, QuizError, build_quiz, grade
+from quiz import QTYPE_LABELS, QUIZ_MODE_LABELS, QUIZ_MODE_MIXED, QUIZ_MODES, Question, QuizError, build_quiz, grade
 from report import build_report
 from word_store import REVIEW_STATUSES, STATUS_REVIEWED, Word, load_word_csv, update_review_status
 
@@ -63,9 +63,10 @@ class VocaService:
 
     def today_view(self, today: date) -> dict:
         words, reviewed, by_key, state = self._context()
-        todays = todays_words(state, reviewed, by_key, today)
+        todays = todays_words(state, reviewed, by_key, today, self.rng)
         self._save(state)
         record = get_day(state, today) or {"words": [], "study_done": False, "quiz_done": []}
+        known = set(record.get("known", []))
         weekly_today = weekly_due_date(state, today)
         weekly_pending = weekly_today is not None and KIND_WEEKLY not in record["quiz_done"]
         message = ""
@@ -75,7 +76,8 @@ class VocaService:
             message = "오늘 보여 줄 단어가 없습니다."
         return {
             "date": today.isoformat(),
-            "words": [word_payload(word) for word in todays],
+            "words": [dict(word_payload(word), known=word.key in known) for word in todays],
+            "known_count": sum(1 for word in todays if word.key in known),
             "count": len(todays),
             "target": DAILY_SIZE,
             "study_done": bool(record["study_done"]),
@@ -83,12 +85,13 @@ class VocaService:
             "daily_ready": len(todays) >= QUIZ_SIZE and KIND_DAILY not in record["quiz_done"],
             "weekly_pending": weekly_pending,
             "weekly_ready": weekly_pending and self._weekly_pool_size(state, by_key, today) >= QUIZ_SIZE,
+            "all_done": day_all_done(state, record, today),
             "message": message,
         }
 
     def mark_study_done(self, today: date) -> None:
         words, reviewed, by_key, state = self._context()
-        todays = todays_words(state, reviewed, by_key, today)
+        todays = todays_words(state, reviewed, by_key, today, self.rng)
         if not todays:
             raise ServiceError("오늘 보여 줄 단어가 없어서 공부 완료를 기록할 수 없습니다.")
         record = day_record(state, today)
@@ -100,39 +103,61 @@ class VocaService:
         for word in todays:
             append_history(self.history_path, {"event": EVENT_STUDY, "date": today.isoformat(), "word": word.english})
 
+    def set_known(self, today: date, english: str, known: bool) -> dict:
+        """오늘의 단어 하나를 '외웠어요'로 표시하거나 해제한다. 오늘 목록에 없는 단어는 거절한다."""
+        words, reviewed, by_key, state = self._context()
+        todays = todays_words(state, reviewed, by_key, today, self.rng)
+        keys = [word.key for word in todays]
+        key = english.casefold()
+        if key not in keys:
+            raise ServiceError("오늘의 단어에 없는 단어입니다.")
+        record = day_record(state, today)
+        marked = set(record.get("known", []))
+        if known:
+            marked.add(key)
+        else:
+            marked.discard(key)
+        # 화면 순서대로 저장해 파일을 읽기 쉽게 둔다
+        record["known"] = [item for item in keys if item in marked]
+        self._save(state)
+        return {"english": english, "known": known, "known_count": len(record["known"]), "count": len(keys)}
+
     # --- 시험 ---
 
-    def start_quiz(self, kind: str, today: date) -> dict:
+    def start_quiz(self, kind: str, today: date, mode: str = QUIZ_MODE_MIXED) -> dict:
+        """시험을 시작한다. mode는 랜덤(mixed) 또는 유형 하나(ko2en, en2ko, ox, blank).
+
+        2026-11-26: 이미 본 시험도 다시 볼 수 있다. 다시 본 회차도 결과·캘린더에 한 회차로 남는다.
+        """
         if kind not in KIND_LABELS:
             raise ServiceError("시험 종류가 올바르지 않습니다.")
+        if mode not in QUIZ_MODES:
+            raise ServiceError("시험 유형이 올바르지 않습니다.")
         words, reviewed, by_key, state = self._context()
-        todays = todays_words(state, reviewed, by_key, today)
+        todays = todays_words(state, reviewed, by_key, today, self.rng)
         record = day_record(state, today)
 
         if kind == KIND_DAILY:
-            if KIND_DAILY in record["quiz_done"]:
-                raise ServiceError("오늘 일일 시험은 이미 완료했습니다.")
             if len(todays) < QUIZ_SIZE:
                 raise ServiceError(f"오늘 단어가 {QUIZ_SIZE}개보다 적어서 일일 시험을 열 수 없습니다.")
             pool = todays
         else:
             if weekly_due_date(state, today) is None:
                 raise ServiceError("오늘은 주간 시험 날이 아닙니다.")
-            if KIND_WEEKLY in record["quiz_done"]:
-                raise ServiceError("오늘 주간 시험은 이미 완료했습니다.")
             pool = weekly_pool(state, by_key, today)
             if len(pool) < QUIZ_SIZE:
                 raise ServiceError(f"주간 시험 풀의 단어가 {QUIZ_SIZE}개보다 적어서 열 수 없습니다.")
 
         self._save(state)
         try:
-            questions = build_quiz(pool, self.rng, QUIZ_SIZE)
+            questions = build_quiz(pool, self.rng, QUIZ_SIZE, QUIZ_MODES[mode])
         except QuizError as error:
             raise ServiceError(str(error)) from error
 
         session_id = uuid.uuid4().hex
         self._sessions[session_id] = {
             "kind": kind,
+            "mode": mode,
             "date": today,
             "questions": questions,
             # 틀린 단어 요약에 실제 뜻을 보여 주려고 보관한다 (한→영은 문제 자체가 뜻이고, OX는 다른 단어의 뜻을 보여 줄 수 있어서)
@@ -144,6 +169,8 @@ class VocaService:
             "session": session_id,
             "kind": kind,
             "kind_label": KIND_LABELS[kind],
+            "mode": mode,
+            "mode_label": QUIZ_MODE_LABELS[mode],
             "total": len(questions),
             "index": 0,
             "question": question_payload(questions[0], 0, len(questions)),
@@ -186,24 +213,32 @@ class VocaService:
             result["next"] = question_payload(questions[session["index"]], session["index"], len(questions))
             return result
 
-        self._finish(session_id, session)
+        all_done = self._finish(session_id, session)
         result["finished"] = True
         result["summary"] = {
+            "date": session["date"].isoformat(),
+            # 이 시험으로 오늘 할 일을 다 끝냈으면 화면에서 축하 문구와 폭죽을 보여 준다
+            "today_complete": all_done,
             "kind": session["kind"],
             "kind_label": KIND_LABELS[session["kind"]],
+            "mode": session["mode"],
+            "mode_label": QUIZ_MODE_LABELS[session["mode"]],
             "total": len(questions),
             "correct": len(questions) - len(session["wrong"]),
             "wrong": session["wrong"],
         }
         return result
 
-    def _finish(self, session_id: str, session: dict) -> None:
+    def _finish(self, session_id: str, session: dict) -> bool:
+        """끝난 시험을 그날 기록에 남긴다. 이 시험으로 그날 할 일을 처음 다 끝냈으면 True (다시 본 시험은 False)."""
         state = read_state(self.progress_path)
         record = day_record(state, session["date"])
+        was_done = day_all_done(state, record, session["date"])
         if session["kind"] not in record["quiz_done"]:
             record["quiz_done"].append(session["kind"])
         self._save(state)
         self._sessions.pop(session_id, None)
+        return not was_done and day_all_done(state, record, session["date"])
 
     def _weekly_pool_size(self, state: dict, by_key: dict[str, Word], today: date) -> int:
         return len(weekly_pool(state, by_key, today))
@@ -236,12 +271,14 @@ class VocaService:
         words, reviewed, by_key, state = self._context()
         record = get_day(state, day)
         todays = [by_key[key] for key in record["words"] if key in by_key] if record else []
+        known = set(record.get("known", [])) if record else set()
         history = read_history(self.history_path)
         sessions = self._quiz_sessions_by_day(history).get(day.isoformat(), [])
         return {
             "date": day.isoformat(),
             "study_done": bool(record and record["study_done"]),
-            "words": [word_payload(word) for word in todays],
+            "words": [dict(word_payload(word), known=word.key in known) for word in todays],
+            "known_count": sum(1 for word in todays if word.key in known),
             "sessions": sessions,
         }
 
@@ -275,6 +312,19 @@ class VocaService:
             "recent_results": self.results()[:RECENT_RESULT_COUNT],
         }
 
+    def learning_summary(self) -> dict:
+        """관리 화면용 요약: 공부한 날 수, 마지막 공부일, 완료한 시험 수, 평균 점수(%)."""
+        state = read_state(self.progress_path)
+        studied = sorted(key for key, record in state["days"].items() if record.get("study_done") or record.get("quiz_done"))
+        sessions = self.results()
+        average = round(sum(item["correct"] * 100 / item["total"] for item in sessions) / len(sessions)) if sessions else None
+        return {
+            "study_days": len(studied),
+            "last_study": studied[-1] if studied else None,
+            "quiz_count": len(sessions),
+            "average_score": average,
+        }
+
     def review_list(self) -> dict:
         words = self.load_words()
         groups = {status: [] for status in REVIEW_STATUSES}
@@ -290,7 +340,7 @@ class VocaService:
     def make_report(self, start: date, end: date) -> Path:
         if start > end:
             raise ServiceError("시작일이 종료일보다 늦습니다.")
-        history = filter_period(read_history(self.history_path), start, end)
+        history = drop_abandoned(filter_period(read_history(self.history_path), start, end))
         meanings = {word.english: word.meaning_text for word in self.load_words()}
         output = self.report_dir / f"스마트보카_{start.isoformat()}_{end.isoformat()}.pdf"
         build_report(output, start, end, history, meanings)
@@ -343,9 +393,24 @@ class VocaService:
             day: [
                 {**session, "kind_label": KIND_LABELS.get(session["kind"], session["kind"])}
                 for session in sessions.values()
+                # 도중에 그만둔 시험(20문항을 다 풀지 않은 회차)은 결과·캘린더·보고서에서 뺀다
+                if session["total"] >= QUIZ_SIZE
             ]
             for day, sessions in grouped.items()
         }
+
+
+def drop_abandoned(history: list[dict]) -> list[dict]:
+    """20문항을 다 풀지 않은 시험 회차의 답 기록을 뺀다. 공부 기록 등 다른 이벤트는 그대로 둔다."""
+    answered: dict[str, int] = {}
+    for record in history:
+        if record.get("event") == EVENT_QUIZ:
+            answered[record["session"]] = answered.get(record["session"], 0) + 1
+    return [
+        record
+        for record in history
+        if record.get("event") != EVENT_QUIZ or answered[record["session"]] >= QUIZ_SIZE
+    ]
 
 
 def type_accuracy(sessions: list[dict]) -> list[dict]:
@@ -367,6 +432,16 @@ def type_accuracy(sessions: list[dict]) -> list[dict]:
         }
         for qtype, (correct, total) in counts.items()
     ]
+
+
+def day_all_done(state: dict, record: dict, day: date) -> bool:
+    """그날 할 일(단어 공부 완료, 일일 시험, 주간 시험 날이면 주간 시험)을 모두 끝냈는지. 홈의 '남은 할 일'과 같은 기준이다."""
+    weekly_needed = weekly_due_date(state, day) is not None
+    return (
+        bool(record.get("study_done"))
+        and KIND_DAILY in record.get("quiz_done", [])
+        and (not weekly_needed or KIND_WEEKLY in record.get("quiz_done", []))
+    )
 
 
 def word_payload(word: Word) -> dict:

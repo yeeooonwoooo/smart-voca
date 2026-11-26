@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ '로그인' if mode == 'login' else '회원가입' }} · 스마트 보카</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="auth-page">
+{% include "_icons.html" %}
+{% set form = form or {} %}
+<div class="auth">
+  <aside class="auth-art">
+    <a class="logo" href="/"><span class="logo-mark">S</span>스마트 보카</a>
+    <div class="auth-cards" aria-hidden="true"><span lang="en">abandon</span><span lang="en">absolute</span><span>버리다</span></div>
+    <h2>하루 {{ daily_size }}단어,<br>카드로 외우고<br>시험으로 확인해요.</h2>
+  </aside>
+  <div class="auth-main">
+  <div class="auth-box">
+    <a class="auth-home" href="/"><svg aria-hidden="true"><use href="#i-home"/></svg>홈으로</a>
+    <nav class="auth-tabs" aria-label="로그인 또는 회원가입">
+      <a href="/signup" class="{{ 'active' if mode == 'signup' else '' }}" {{ 'aria-current=page' if mode == 'signup' }}>회원가입</a>
+      <a href="/login" class="{{ 'active' if mode == 'login' else '' }}" {{ 'aria-current=page' if mode == 'login' }}>로그인</a>
+    </nav>
+
+    {% if error %}<div class="banner-error" role="alert">{{ error }}</div>{% endif %}
+    {% if mode == 'login' and no_users %}
+    <div class="callout blue"><svg aria-hidden="true"><use href="#i-info"/></svg><div class="grow">아직 만든 계정이 없어요. <a href="/signup">회원가입</a>부터 해 주세요.</div></div>
+    {% endif %}
+    {% if mode == 'signup' and legacy %}
+    <div class="callout blue"><svg aria-hidden="true"><use href="#i-info"/></svg><div class="grow">지금까지의 학습 기록이 있어요. 가입하면 이 계정으로 옮겨요.</div></div>
+    {% endif %}
+
+    <form method="post" action="/{{ mode }}" novalidate>
+      {% if mode == 'login' %}<input type="hidden" name="next" value="{{ next or '' }}">{% endif %}
+      <div class="field">
+        <label for="username">아이디</label>
+        <input id="username" name="username" autocomplete="username" autocapitalize="off" spellcheck="false" value="{{ form.get('username', '') }}" required autofocus>
+        {% if mode != 'login' %}<span class="help">영어 소문자, 숫자, 밑줄(_)로 3~20자</span>{% endif %}
+      </div>
+      {% if mode != 'login' %}
+      <div class="field">
+        <label for="display_name">이름</label>
+        <input id="display_name" name="display_name" autocomplete="nickname" maxlength="30" value="{{ form.get('display_name', '') }}">
+      </div>
+      {% endif %}
+      <div class="field">
+        <label for="password">비밀번호</label>
+        <input id="password" name="password" type="password" autocomplete="{{ 'current-password' if mode == 'login' else 'new-password' }}" required>
+        {% if mode != 'login' %}<span class="help">6자 이상</span>{% endif %}
+      </div>
+      {% if mode != 'login' %}
+      <div class="field">
+        <label for="password2">비밀번호 확인</label>
+        <input id="password2" name="password2" type="password" autocomplete="new-password" required>
+      </div>
+      {% endif %}
+      <button type="submit" class="primary">{{ '로그인' if mode == 'login' else '가입하기' }}</button>
+    </form>
+
+    {% if mode == 'login' %}
+    <p class="switch">처음이라면 <a href="/signup">회원가입</a> · 비밀번호를 잊었으면 관리자에게 초기화를 부탁해 주세요.</p>
+    {% else %}
+    <p class="switch">이미 계정이 있다면 <a href="/login">로그인</a></p>
+    {% endif %}
+  </div>
+  </div>
+</div>
+</body>
+</html>
