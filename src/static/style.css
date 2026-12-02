@@ -503,3 +503,34 @@ details.danger-zone button { min-height: 38px; padding: 6px 12px; }
 .size-pick { min-height: 40px; padding: 8px 18px; font-size: 14px; }
 .size-pick[aria-checked="true"] { background: var(--indigo); border-color: var(--indigo); color: #fff; }
 .size-pick[aria-checked="true"]:hover { background: var(--indigo-press); border-color: var(--indigo-press); color: #fff; }
+
+/* 2026-12-02 - 학습 현황 정답률 그래프 (한 계열: 범례 없음, 선 2px, 점 8px + 바탕색 테두리, 가는 격자선) */
+.chart-sub { margin: -4px 0 8px; font-size: 13px; color: var(--soft); }
+.rate-chart { position: relative; margin: 0 0 8px; background: var(--surface); border-radius: var(--radius); padding: 12px 8px 4px; box-shadow: var(--shadow-soft); }
+.rate-chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.rate-chart .grid { stroke: var(--line); stroke-width: 1; }
+.rate-chart .axis { fill: var(--soft); font-size: 12px; }
+.rate-chart .area { fill: var(--indigo); opacity: 0.1; }
+.rate-chart .line { fill: none; stroke: var(--indigo); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.rate-chart .dot { fill: var(--indigo); stroke: var(--surface); stroke-width: 2; }
+.rate-chart .dot.on { r: 6; }
+.rate-chart .end-label { fill: var(--text); font-size: 13px; font-weight: 700; }
+.rate-chart .crosshair { stroke: var(--line-strong); stroke-width: 1; }
+.rate-chart .hit { fill: transparent; cursor: crosshair; outline: none; }
+.rate-chart .hit:focus-visible { fill: rgba(66, 85, 255, 0.06); }
+.chart-tip { position: absolute; transform: translate(12px, -100%); display: grid; gap: 2px; padding: 8px 12px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); box-shadow: var(--shadow-pop); font-size: 13px; white-space: nowrap; pointer-events: none; z-index: 5; }
+.chart-tip.flip { transform: translate(calc(-100% - 12px), -100%); }
+.chart-tip .tip-value { font-size: 16px; color: var(--text); }
+.chart-tip .tip-title, .chart-tip .tip-detail { color: var(--soft); }
+.table-view { margin: 0 0 20px; }
+.table-view summary { cursor: pointer; color: var(--indigo); font-weight: 600; font-size: 14px; margin: 4px 0 8px; }
+.top-pick { display: flex; gap: 8px; margin: 0 0 10px; }
+.top-pick .button { min-height: 36px; padding: 6px 14px; font-size: 14px; }
+.top-pick .button.on { background: var(--indigo); border-color: var(--indigo); color: #fff; }
+.stat .meter { margin-top: 6px; }
+/* 아이콘용 svg 기본값(stroke: currentColor)을 그래프가 물려받지 않게 끊는다 */
+.rate-chart svg { stroke: none; fill: none; stroke-width: 0; }
+.rate-chart text { stroke: none; }
+.rate-chart .hit { stroke: none; }
+.chart-tip.below { transform: translate(12px, 24px); }
+.chart-tip.below.flip { transform: translate(calc(-100% - 12px), 24px); }

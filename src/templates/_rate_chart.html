@@ -1,0 +1,30 @@
+{# 2026-12-02 - 정답률 추이 선 그래프 (VOCA-FR-032). chart: charts.rate_line 결과, name: 접근성 이름, unit: 설명 상자 앞 글자 #}
+{% macro rate_chart(chart, name, kind) %}
+<figure class="rate-chart" data-kind="{{ kind }}">
+  <svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="{{ name }}: 처음 {{ chart.points[0].rate }}%, 마지막 {{ chart.last.rate }}%" preserveAspectRatio="xMidYMid meet">
+    {% for line in chart.grid %}
+    <line class="grid" x1="{{ chart.plot.left }}" x2="{{ chart.plot.right }}" y1="{{ line.y }}" y2="{{ line.y }}"/>
+    <text class="axis" x="{{ chart.plot.left - 8 }}" y="{{ line.y + 4 }}" text-anchor="end">{{ line.label }}</text>
+    {% endfor %}
+    <path class="area" d="{{ chart.area }}"/>
+    {% if chart.points | length > 1 %}<polyline class="line" points="{{ chart.line }}"/>{% endif %}
+    <line class="crosshair" x1="0" x2="0" y1="{{ chart.plot.top }}" y2="{{ chart.plot.bottom }}" hidden/>
+    {% for point in chart.points %}
+    <circle class="dot" cx="{{ point.x }}" cy="{{ point.y }}" r="4"/>
+    {% endfor %}
+    {% for label in chart.x_labels %}
+    <text class="axis" x="{{ label.x }}" y="{{ chart.height - 8 }}" text-anchor="{{ 'start' if loop.first and chart.x_labels | length > 1 else ('end' if loop.last and chart.x_labels | length > 1 else 'middle') }}">{{ label.label }}{{ '회' if kind == 'session' else '' }}</text>
+    {% endfor %}
+    <text class="end-label" x="{{ chart.last.x + 8 }}" y="{{ chart.last.y + 4 }}">{{ chart.last.rate }}%</text>
+    {# 마우스·키보드로 가장 가까운 점을 고르는 칸 (점보다 넓은 대상) #}
+    {% for band in chart.bands %}
+    {% set point = chart.points[loop.index0] %}
+    <rect class="hit" x="{{ band.x }}" y="{{ chart.plot.top }}" width="{{ band.w }}" height="{{ chart.plot.bottom - chart.plot.top }}" tabindex="0"
+      data-x="{{ point.x }}" data-y="{{ point.y }}" data-title="{{ (point.number ~ '회 · ' ~ point.date) if kind == 'session' else point.date }}"
+      data-value="{{ point.rate }}%" data-detail="{{ point.correct }} / {{ point.total }}문항{{ (' · ' ~ point.sessions ~ '회') if kind == 'daily' else '' }}"
+      aria-label="{{ (point.number ~ '회 ' ~ point.date) if kind == 'session' else point.date }} 정답률 {{ point.rate }}%"/>
+    {% endfor %}
+  </svg>
+  <div class="chart-tip" role="status" hidden><b class="tip-value"></b><span class="tip-title"></span><span class="tip-detail"></span></div>
+</figure>
+{% endmacro %}

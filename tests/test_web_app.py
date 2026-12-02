@@ -13,7 +13,6 @@ from pathlib import Path
 
 from daily import DAILY_SIZE
 from helpers import make_book, make_db, reload_book
-from report import FONT_PATH
 from web_app import create_app
 from web_service import ServiceError, VocaService
 from word_store import WordFileError, list_words, seed_words
@@ -234,8 +233,8 @@ class FlowTest(unittest.TestCase):
         with self.assertRaises(ServiceError):
             self.service.make_report(date(2026, 11, 5), date(2026, 11, 1))
 
-    @unittest.skipUnless(FONT_PATH.exists(), "맑은 고딕 글꼴이 없는 환경")
     def test_report_pdf_is_created(self) -> None:
+        # 2026-12-02: 맑은 고딕이 없는 환경(Linux 서버)에서도 내장 한글 CID 글꼴로 만든다 (작업계획 D-3)
         started = self.client.post("/api/quiz/start", json={"kind": "daily"}).get_json()
         self.answer_all(started["session"], "x")
         path = self.service.make_report(date(2026, 11, 1), date(2026, 11, 1))
@@ -276,17 +275,20 @@ class FlowTest(unittest.TestCase):
         result = fresh.answer_quiz(started["session"], "x")
         self.assertEqual(result["next"]["number"], 3)
 
-    def test_report_has_its_own_page(self) -> None:
-        # TC-08: 보고서는 /report 화면에서 만든다 (결정 2026-11-11)
-        page = self.client.get("/report")
-        self.assertEqual(page.status_code, 200)
-        self.assertIn('name="start"', page.get_data(as_text=True))
-        self.assertNotIn('action="/report"', self.client.get("/results").get_data(as_text=True))
+    def test_report_is_made_on_stats_page(self) -> None:
+        # TC-08 (2026-12-02 변경): 보고서는 학습 현황 화면에서 만든다 (작업계획 D-3). 예전 /report 주소는 그쪽으로 보낸다
+        page = self.client.get("/stats").get_data(as_text=True)
+        self.assertIn('action="/report"', page)
+        self.assertIn('name="start"', page)
+        old = self.client.get("/report")
+        self.assertEqual(old.status_code, 302)
+        self.assertTrue(old.headers["Location"].endswith("/stats#report"))
 
-    def test_report_error_returns_to_report_page(self) -> None:
+    def test_report_error_returns_to_stats_page(self) -> None:
         response = self.client.post("/report", data={"start": "2026-11-05", "end": "2026-11-01"})
         self.assertEqual(response.status_code, 302)
-        self.assertIn("/report?error=", response.headers["Location"])
+        self.assertIn("/stats?error=", response.headers["Location"])
+        self.assertTrue(response.headers["Location"].endswith("#report"))
 
     def test_results_show_per_question_and_type_accuracy(self) -> None:
         started = self.client.post("/api/quiz/start", json={"kind": "daily"}).get_json()
@@ -354,6 +356,51 @@ class FlowTest(unittest.TestCase):
             self.assertEqual(response.status_code, 400)
         # 문제 수를 보내지 않으면 20문항
         self.assertEqual(self.client.post("/api/quiz/start", json={"kind": "daily"}).get_json()["total"], 20)
+
+
+    # --- 학습 진척 통계 (6단계, VOCA-FR-031~034) ---
+
+    def test_stats_from_db_history(self) -> None:
+        view = self.service.today_view(self.now)
+        first, second = view["words"][0]["english"], view["words"][1]["english"]
+        for english in (first, second):
+            self.client.post("/api/today/known", json={"english": english, "known": True})
+        started = self.client.post("/api/quiz/start", json={"kind": "daily", "size": 10}).get_json()
+        self.answer_all(started["session"], "정답아님")
+        self.now = date(2026, 11, 2)
+        started = self.client.post("/api/quiz/start", json={"kind": "daily", "size": 10}).get_json()
+        self.answer_all(started["session"], "정답아님")
+
+        stats = self.service.stats(self.now, top=5)
+        self.assertEqual(stats["current_day"], 2)
+        self.assertEqual(stats["memorized"], {"memorized": 2, "total": 400, "rate": 0})
+        self.assertEqual([row["number"] for row in stats["session_trend"]], [1, 2])
+        self.assertEqual([row["date"] for row in stats["daily_trend"]], ["2026-11-01", "2026-11-02"])
+        self.assertEqual(sum(row["total"] for row in stats["daily_trend"]), 20)
+        self.assertLessEqual(len(stats["top_wrong"]), 5)
+        wrong = stats["top_wrong"]
+        self.assertTrue(all(wrong[i]["wrong"] >= wrong[i + 1]["wrong"] for i in range(len(wrong) - 1)))
+        # 상위 단어의 틀린 횟수는 문항 이력(quiz_items)에서 센 값과 같다 (FR-034: DB 이력으로 계산)
+        with self.db.connect() as conn:
+            counted = conn.execute(
+                "SELECT COUNT(*) FROM quiz_items WHERE LOWER(english) = LOWER(?) AND is_correct = 0", (wrong[0]["english"],)
+            ).fetchone()[0]
+        self.assertEqual(wrong[0]["wrong"], counted)
+        self.assertTrue(stats["session_chart"]["points"])
+
+    def test_stats_page_shows_charts_and_top_choice(self) -> None:
+        started = self.client.post("/api/quiz/start", json={"kind": "daily"}).get_json()
+        self.answer_all(started["session"], "정답아님")
+        page = self.client.get("/stats?top=5").get_data(as_text=True)
+        for text in ("현재 일차", "암기한 단어", "회차별 정답률", "날짜별 정답률", "자주 틀리는 단어", "rate-chart", "표로 보기"):
+            self.assertIn(text, page)
+        self.assertIn('aria-current=true', page)
+        self.assertEqual(self.client.get("/stats?top=999").status_code, 200)  # 없는 값이면 10개
+
+    def test_stats_page_without_history(self) -> None:
+        page = self.client.get("/stats").get_data(as_text=True)
+        self.assertIn("아직 끝까지 푼 시험이 없어요", page)
+        self.assertNotIn("<svg viewBox", page)
 
 
 if __name__ == "__main__":

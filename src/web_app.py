@@ -31,6 +31,7 @@ from report import ReportError
 from web_service import ServiceError, VocaService, type_accuracy, week_range
 from config import BUNDLED_BOOK_PATH
 from db import Database
+from stats_store import TOP_WRONG_CHOICES
 from user_store import ROLE_ADMIN, ROLE_USER, UserError, UserStore, load_secret_key
 from word_store import (
     REVIEW_STATUSES, STATUS_REVIEWED, UPLOAD_MAX_BYTES, WordFileError, delete_word, import_words, list_words,
@@ -534,20 +535,21 @@ def create_app(
 
     @app.get("/report")
     def report_page():
-        start, end = week_range(today())
-        return render_template(
-            "report.html",
-            active="results",
-            default_start=start.isoformat(),
-            default_end=end.isoformat(),
-            error=request.args.get("error", ""),
-        )
+        # 2026-12-02: 보고서는 학습 현황 화면에서 만든다 (작업계획 D-3, ADR-13 재검토). 예전 주소는 그쪽으로 보낸다
+        return redirect(url_for("stats_page", _anchor="report"))
 
     @app.get("/stats")
     def stats_page():
+        top = request.args.get("top", type=int) or 10
+        if top not in TOP_WRONG_CHOICES:
+            top = 10
+        start, end = week_range(today())
         with lock:
-            view = current().stats(today())
-        return render_template("stats.html", active="stats", view=view)
+            view = current().stats(today(), top)
+        return render_template(
+            "stats.html", active="stats", view=view, top_choices=TOP_WRONG_CHOICES,
+            default_start=start.isoformat(), default_end=end.isoformat(), error=request.args.get("error", ""),
+        )
 
     @app.post("/report")
     def report_download():
@@ -555,12 +557,12 @@ def create_app(
             start = date.fromisoformat(request.form.get("start", ""))
             end = date.fromisoformat(request.form.get("end", ""))
         except ValueError:
-            return redirect(url_for("report_page", error="날짜 형식이 올바르지 않습니다."))
+            return redirect(url_for("stats_page", error="날짜 형식이 올바르지 않습니다.", _anchor="report"))
         with lock:
             try:
                 path = current().make_report(start, end)
             except (ServiceError, ReportError) as error:
-                return redirect(url_for("report_page", error=str(error)))
+                return redirect(url_for("stats_page", error=str(error), _anchor="report"))
         return send_file(path, as_attachment=True, download_name=path.name, mimetype="application/pdf")
 
     # --- JSON API (시험 진행용) ---
