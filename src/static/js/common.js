@@ -1,9 +1,12 @@
 // 2026-11-13 - 스마트보카 - 화면 공통 도우미 (JSON API 호출과 CSRF 머리글, 안전한 요소 만들기)
 // 2026-11-26 - 폭죽(burstConfetti)과 오늘 할 일 완료 축하 문구(showTodayDone) 추가
+// 2026-12-02 - api()가 주소 대신 요청 함수를 받도록 변경. 서버 앞단 nginx가 fetch("/... 글자만
+//              앱 경로(/2026/voca-학번/)로 바꿔 주므로, 각 화면에서 fetch("/api/...")를 문자열로 직접 쓴다 (VOCA-NFR-005)
 // 파일 위치: src/static/js/common.js
 
 // JSON API를 호출한다. 실패하면 서버가 보낸 error 메시지로 Error를 던진다.
-async function api(url, { method = "GET", body } = {}) {
+// send는 (init) => fetch("/api/...", init) 모양의 함수다. 주소를 변수로 넘기면 서버에서 경로가 바뀌지 않는다.
+async function api(send, { method = "GET", body } = {}) {
   const init = { method, headers: {} };
   // 로그인 모드에서는 상태를 바꾸는 요청에 CSRF 토큰을 머리글로 붙인다
   const csrf = document.querySelector('meta[name="csrf-token"]');
@@ -12,7 +15,7 @@ async function api(url, { method = "GET", body } = {}) {
     init.headers["Content-Type"] = "application/json";
     init.body = JSON.stringify(body);
   }
-  const response = await fetch(url, init);
+  const response = await send(init);
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     throw new Error(data.error || "요청을 처리하지 못했습니다.");

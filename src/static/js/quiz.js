@@ -113,7 +113,7 @@ async function submitAnswer(answer) {
   const controls = quizBody.querySelectorAll("button, input");
   controls.forEach((control) => (control.disabled = true));
   try {
-    const result = await api("/api/quiz/answer", {
+    const result = await api((init) => fetch("/api/quiz/answer", init), {
       method: "POST",
       body: { session: quizSession, answer },
     });
@@ -311,7 +311,7 @@ async function startQuiz(mode) {
   lastMode = mode;
   quizBody.querySelectorAll("button").forEach((button) => (button.disabled = true));
   try {
-    const started = await api("/api/quiz/start", {
+    const started = await api((init) => fetch("/api/quiz/start", init), {
       method: "POST",
       body: { kind: QUIZ_KIND, mode },
     });

@@ -53,7 +53,7 @@ async function setKnown(word, known) {
   syncListRow(word);
   updateMeter();
   try {
-    await api("/api/today/known", { method: "POST", body: { english: word.english, known } });
+    await api((init) => fetch("/api/today/known", init), { method: "POST", body: { english: word.english, known } });
   } catch (error) {
     word.known = before;
     syncListRow(word);
