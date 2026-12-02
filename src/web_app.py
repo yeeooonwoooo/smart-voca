@@ -92,7 +92,7 @@ def create_app(
     - service를 넘기면 로그인 없이 그 서비스 하나로 동작한다 (테스트용 한 사람 모드).
     - 그 밖에는 로그인 모드다. DB는 data_dir/voca.db (data_dir이 없으면 환경변수 DB_PATH, config.py).
     - book_path: 단어장이 비어 있을 때 적재할 CSV (기본은 리포의 원본 단어장).
-    - demo_accounts: 시작할 때 시연용 계정(demo1 관리자, demo2 학생)이 없으면 만든다 (ADR-20). 테스트는 끈다.
+    - demo_accounts: 시작할 때 시연용 계정(demo1 관리자, demo2 학생)을 만들거나 표의 비밀번호로 맞춘다 (ADR-20). 테스트는 끈다.
     """
     app = Flask(__name__)
     data = Path(data_dir) if data_dir else config.data_dir()

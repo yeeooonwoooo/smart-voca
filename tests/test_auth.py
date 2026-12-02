@@ -418,16 +418,32 @@ class AuthTest(unittest.TestCase):
         self.assertEqual(self.client.get("/users/nobody/stats").status_code, 404)
         self.assertEqual(student.get("/users/student1/stats").headers["Location"], "/stats")
 
-    @unittest.skipUnless(os.environ.get("SMARTVOCA_DEMO2_PASSWORD"), "시연 계정 비밀번호는 리포에 없다 (환경변수로 줄 때만 확인)")
+    @unittest.skipUnless(os.environ.get("SMARTVOCA_DEMO_USER_PASSWORD"), "시연 계정 비밀번호는 리포에 없다 (환경변수로 줄 때만 확인)")
     def test_demo_accounts_can_see_each_other(self) -> None:
-        demo_dir = self.data / "demo2"
+        demo_dir = self.data / "demo_view"
         app = create_app(today_fn=lambda: date(2026, 11, 1), data_dir=demo_dir, book_path=self.book)
         client = app.test_client()
-        password = os.environ["SMARTVOCA_DEMO2_PASSWORD"]
+        password = os.environ["SMARTVOCA_DEMO_USER_PASSWORD"]
         self.assertEqual(client.post("/login", data={"username": "demo2", "password": password}).status_code, 302)
         page = client.get("/ranking").get_data(as_text=True)
         self.assertIn("demo1", page)
         self.assertEqual(client.get("/users/demo1/stats").status_code, 200)
+
+
+    def test_demo_accounts_are_reset_to_table_on_start(self) -> None:
+        # 2026-12-02: 시연 계정 비밀번호·역할을 누가 바꿔도 다시 시작하면 표의 값으로 돌아온다 (기록은 그대로)
+        from demo_accounts import DEMO_ACCOUNTS
+        demo_dir = self.data / "demo_reset"
+        create_app(data_dir=demo_dir, book_path=self.book)
+        db = Database(demo_dir / "voca.db")
+        with db.connect() as conn:
+            conn.execute("UPDATE users SET password_hash = 'changed', role = 'user', is_public = 0 WHERE username = 'demo1'")
+        create_app(data_dir=demo_dir, book_path=self.book)
+        user = UserStore(db, demo_dir / "reports").get("demo1")
+        with db.connect() as conn:
+            stored = conn.execute("SELECT password_hash FROM users WHERE username = 'demo1'").fetchone()[0]
+        self.assertEqual((user["role"], user["is_public"]), ("admin", 1))
+        self.assertEqual(stored, {account[0]: account[3] for account in DEMO_ACCOUNTS}["demo1"])
 
 
 if __name__ == "__main__":
