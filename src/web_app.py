@@ -4,8 +4,8 @@
 # 파일 위치: src/web_app.py
 # 실행 방법(로컬): 프로젝트 루트에서 `python src/web_app.py` 후 브라우저에서 http://127.0.0.1:5000 접속
 # 실행 방법(서버): Dockerfile에서 `gunicorn --chdir src "web_app:create_app()"`로 0.0.0.0:8080에 띄운다 (2026-12-02)
-# 처음 열면 홈(로그인 전에는 소개 화면)이 나온다. 계정이 없을 때 처음 가입한 사람이 관리자가 되고,
-# 기존 data/progress.json, history.jsonl은 그 계정으로 옮긴다.
+# 처음 열면 홈(로그인 전에는 소개 화면)이 나온다. 계정이 없을 때 처음 가입한 사람이 관리자가 된다.
+# 2026-12-02: 모든 데이터는 SQLite(DB_PATH)에 저장한다. 시작할 때 테이블을 만들고, 단어장이 비어 있으면 원본 CSV를 적재한다.
 
 from __future__ import annotations
 
@@ -21,21 +21,19 @@ from datetime import date
 from pathlib import Path
 from typing import Callable
 
+import config
+
 from flask import Flask, abort, flash, g, jsonify, redirect, render_template, request, send_file, session, url_for
 from werkzeug.exceptions import HTTPException
 
 from daily import DAILY_SIZE
 from report import ReportError
 from web_service import ServiceError, VocaService, type_accuracy, week_range
-from config import BUNDLED_BOOK_PATH, PROJECT_ROOT, data_dir as configured_data_dir
+from config import BUNDLED_BOOK_PATH
+from db import Database
 from user_store import ROLE_ADMIN, ROLE_USER, UserError, UserStore, load_secret_key
-from word_store import REVIEW_STATUSES, WordFileError, load_word_csv, save_word
+from word_store import REVIEW_STATUSES, WordFileError, list_words, save_word, seed_words
 
-DATA_DIR = PROJECT_ROOT / "data"
-BOOK_PATH = BUNDLED_BOOK_PATH
-PROGRESS_PATH = DATA_DIR / "progress.json"
-HISTORY_PATH = DATA_DIR / "history.jsonl"
-REPORT_DIR = DATA_DIR / "reports"
 WORDS_PER_PAGE = 50
 # 로그인 없이 열 수 있는 화면
 PUBLIC_ENDPOINTS = {"home_page", "login_page", "login_submit", "signup_page", "signup_submit", "setup_page", "static"}
@@ -75,38 +73,26 @@ def open_browser(url: str) -> None:
     webbrowser.open(url)
 
 
-def seed_book(book: Path) -> None:
-    """데이터 폴더에 단어장이 없으면 리포의 원본 단어장을 복사해 둔다.
-
-    서버에서는 /data가 빈 채로 시작하고, 관리자가 단어를 고치면 이 복사본만 바뀐다 (이미지 안의 원본은 읽기 전용).
-    2단계(SQLite 전환)에서 words 테이블 최초 적재로 바뀐다.
-    """
-    if book.exists() or not BUNDLED_BOOK_PATH.exists() or book.resolve() == BUNDLED_BOOK_PATH.resolve():
-        return
-    book.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(BUNDLED_BOOK_PATH, book)
-
-
 def create_app(
     service: VocaService | None = None,
-    today_fn: Callable[[], date] = date.today,
+    today_fn: Callable[[], date] = config.today,
     data_dir: Path | str | None = None,
     book_path: Path | str | None = None,
 ) -> Flask:
     """웹 앱을 만든다.
 
-    - service를 넘기면 로그인 없이 그 서비스 하나로 동작한다 (기존 테스트용 한 사람 모드).
-    - 그 밖에는 로그인 모드다. data_dir 아래 users.json과 users/<아이디>/ 폴더를 쓴다.
+    - service를 넘기면 로그인 없이 그 서비스 하나로 동작한다 (테스트용 한 사람 모드).
+    - 그 밖에는 로그인 모드다. DB는 data_dir/voca.db (data_dir이 없으면 환경변수 DB_PATH, config.py).
+    - book_path: 단어장이 비어 있을 때 적재할 CSV (기본은 리포의 원본 단어장).
     """
     app = Flask(__name__)
-    # 2026-12-02: 기본 데이터 폴더를 환경변수(DATA_DIR, DB_PATH)로 정한다. 서버에서는 /data (config.py)
-    data = Path(data_dir) if data_dir else configured_data_dir()
-    book = Path(book_path) if book_path else (data / "books" / BOOK_PATH.name)
-    if book_path is None:
-        seed_book(book)
+    data = Path(data_dir) if data_dir else config.data_dir()
     single_user = service is not None
-    users = UserStore(data / "users.json", data / "users")
-    services: dict[str, VocaService] = {}
+    db = service.db if single_user else Database(data / "voca.db" if data_dir else config.db_path())
+    db.init()
+    if not single_user:
+        seed_words(db, Path(book_path) if book_path else BUNDLED_BOOK_PATH)
+    users = UserStore(db, data / "reports")
     app.secret_key = load_secret_key(data / ".secret_key") if not single_user else "single-user-mode"
     app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
 
@@ -118,21 +104,18 @@ def create_app(
             path = Path(app.static_folder) / values["filename"]
             if path.is_file():
                 values["v"] = int(path.stat().st_mtime)
-    # 여러 요청이 기록 파일을 동시에 쓰지 않도록 한 줄로 세운다
+    # 한 사용자의 진도를 읽고-고르고-쓰는 동안 다른 요청이 끼어들지 않도록 한 줄로 세운다 (DB 트랜잭션과 별개로 앱 수준 직렬화)
     lock = threading.Lock()
 
     def today() -> date:
         return today_fn()
 
-    def service_for(username: str) -> VocaService:
-        # 시험 진행 상태가 서비스 객체 안에 있으므로 사용자마다 하나를 만들어 계속 쓴다
-        if username not in services:
-            folder = users.user_dir(username)
-            services[username] = VocaService(book, folder / "progress.json", folder / "history.jsonl", folder / "reports")
-        return services[username]
+    def service_for(user: dict) -> VocaService:
+        # 진도·시험 상태는 모두 DB에 있으므로 요청마다 새로 만든다 (ADR-11 재검토)
+        return VocaService(db, user["id"], users.report_dir(user["username"]))
 
     def current() -> VocaService:
-        return service if single_user else service_for(g.user["username"])
+        return service if single_user else service_for(g.user)
 
     # --- 로그인 확인과 CSRF ---
 
@@ -194,13 +177,9 @@ def create_app(
 
     # --- 로그인, 회원가입 ---
 
-    def has_legacy_records() -> bool:
-        # 계정 기능이 생기기 전의 기록(data/progress.json, history.jsonl)이 남아 있는지
-        return (data / PROGRESS_PATH.name).exists() or (data / HISTORY_PATH.name).exists()
-
     def render_signup(status: int = 200, **context):
         first = not users.has_users()
-        page = render_template("auth.html", mode="signup", first=first, legacy=first and has_legacy_records(), **context)
+        page = render_template("auth.html", mode="signup", first=first, **context)
         return page, status
 
     @app.route("/setup", methods=["GET", "POST"])
@@ -253,12 +232,7 @@ def create_app(
                 )
             except UserError as error:
                 return render_signup(400, error=str(error), form=form)
-            moved = first and users.adopt_legacy_records(
-                user["username"], data / PROGRESS_PATH.name, data / HISTORY_PATH.name, data / REPORT_DIR.name
-            )
         log_in(user)
-        if moved:
-            flash("이전 학습 기록을 이 계정으로 옮겼어요.")
         flash("가입했어요. 오늘의 단어부터 시작해 보세요.")
         return redirect(url_for("home_page"))
 
@@ -305,7 +279,7 @@ def create_app(
         rows = []
         with lock:
             for user in users.list_users():
-                rows.append({**user, **service_for(user["username"]).learning_summary()})
+                rows.append({**user, **service_for(user).learning_summary()})
         return render_template("admin_users.html", active="admin_users", rows=rows)
 
     @app.post("/admin/users/<username>/reset")
@@ -348,7 +322,6 @@ def create_app(
             except UserError as error:
                 flash(str(error), "error")
                 return redirect(url_for("admin_users_page"))
-            services.pop(username, None)
         flash(f"{username} 계정과 학습 기록을 지웠어요.")
         return redirect(url_for("admin_users_page"))
 
@@ -360,7 +333,7 @@ def create_app(
         query = request.args.get("q", "").strip()
         status = request.args.get("status", "")
         page = max(request.args.get("page", type=int) or 1, 1)
-        words = load_word_csv(book)
+        words = list_words(db)
         counts = {name: sum(1 for word in words if word.review_status == name) for name in REVIEW_STATUSES}
         if query:
             needle = query.casefold()
@@ -381,7 +354,7 @@ def create_app(
         english = request.args.get("english")
         word = None
         if english:
-            word = next((item for item in load_word_csv(book) if item.key == english.casefold()), None)
+            word = next((item for item in list_words(db) if item.key == english.casefold()), None)
             if word is None:
                 abort(404)
         return render_template("admin_word_edit.html", active="admin_words", word=word, statuses=REVIEW_STATUSES)
@@ -393,9 +366,9 @@ def create_app(
         original = form.get("original") or None
         with lock:
             try:
-                save_word(book, original, form)
+                save_word(db, original, form)
             except WordFileError as error:
-                word = next((item for item in load_word_csv(book) if original and item.key == original.casefold()), None)
+                word = next((item for item in list_words(db) if original and item.key == original.casefold()), None)
                 return (
                     render_template(
                         "admin_word_edit.html", active="admin_words", word=word, form=form,
@@ -403,7 +376,7 @@ def create_app(
                     ),
                     400,
                 )
-        flash(f"'{form.get('english', '').strip()}'을(를) 저장했어요. 바꾸기 전 단어장은 백업해 두었어요.")
+        flash(f"'{form.get('english', '').strip()}'을(를) 저장했어요.")
         return redirect(url_for("admin_words_page", q=form.get("english", "").strip()))
 
     # --- 화면 ---
@@ -508,7 +481,7 @@ def create_app(
 
     @app.post("/api/today/known")
     def api_today_known():
-        # 오늘의 단어 '외웠어요' 체크. 목록·카드 보기에서 누를 때마다 진도 파일에 바로 저장한다
+        # 오늘의 단어 '외웠어요' 체크. 목록·카드 보기에서 누를 때마다 DB에 바로 저장한다 (암기 이력 VOCA-FR-014)
         body = request.get_json(silent=True) or {}
         with lock:
             try:

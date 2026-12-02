@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 # 2026-11-11 - 스마트보카 - 서비스와 웹 API 흐름 테스트 (오늘의 단어, 공부 완료, 일일·주간 시험, 캘린더, 검토, 보고서)
 # 파일 위치: tests/test_web_app.py
+# 2026-12-02 - SQLite 전환: 서비스를 (db, user_id)로 만들고, 단어장 CSV를 바꾸는 테스트는 DB에 다시 적재한다
 # 실행 방법: 프로젝트 루트에서 `python -m unittest discover -s tests -v`
 
 import random
@@ -11,11 +12,11 @@ from datetime import date
 from pathlib import Path
 
 from daily import DAILY_SIZE
-from helpers import make_book
+from helpers import make_book, make_db, reload_book
 from report import FONT_PATH
 from web_app import create_app
 from web_service import ServiceError, VocaService
-from word_store import load_word_csv
+from word_store import WordFileError, list_words, seed_words
 
 
 class FlowTest(unittest.TestCase):
@@ -25,13 +26,8 @@ class FlowTest(unittest.TestCase):
         self.book = root / "books" / "book.csv"
         make_book(self.book, 400, reviewed=400)
         self.now = date(2026, 11, 1)
-        self.service = VocaService(
-            book_path=self.book,
-            progress_path=root / "progress.json",
-            history_path=root / "history.jsonl",
-            report_dir=root / "reports",
-            rng=random.Random(11),
-        )
+        self.db, self.user_id = make_db(root / "voca.db", self.book)
+        self.service = VocaService(self.db, self.user_id, root / "reports", rng=random.Random(11))
         self.app = create_app(self.service, today_fn=lambda: self.now)
         self.client = self.app.test_client()
 
@@ -170,7 +166,7 @@ class FlowTest(unittest.TestCase):
         # 어느 유형이든 틀린 단어 요약에는 그 단어의 실제 뜻이 나와야 한다.
         started = self.client.post("/api/quiz/start", json={"kind": "daily"}).get_json()
         result = self.answer_all(started["session"], "정답아님")
-        book = {word.english: word.meaning_text for word in load_word_csv(self.book)}
+        book = {word.english: word.meaning_text for word in list_words(self.db)}
         self.assertGreater(len(result["summary"]["wrong"]), 0)
         for item in result["summary"]["wrong"]:
             self.assertEqual(item["meaning"], book[item["english"]])
@@ -201,18 +197,21 @@ class FlowTest(unittest.TestCase):
 
     def test_needs_fix_words_are_never_shown(self) -> None:
         make_book(self.book, 400, reviewed=10, other="수정 필요")
+        reload_book(self.db, self.book)
         view = self.service.today_view(self.now)
         self.assertEqual(view["count"], 10)
         self.assertFalse(view["daily_ready"])
 
     def test_daily_quiz_refused_with_too_few_reviewed(self) -> None:
         make_book(self.book, 400, reviewed=10, other="수정 필요")
+        reload_book(self.db, self.book)
         response = self.client.post("/api/quiz/start", json={"kind": "daily"})
         self.assertEqual(response.status_code, 400)
         self.assertIn("20개보다 적어서", response.get_json()["error"])
 
     def test_status_change_affects_today_list(self) -> None:
         make_book(self.book, 400, reviewed=0, other="수정 필요")
+        reload_book(self.db, self.book)
         self.assertEqual(self.service.today_view(self.now)["count"], 0)
         self.service.set_review_status("word005", "검토 완료")
         self.assertEqual(self.service.today_view(self.now)["words"][0]["english"], "word005")
@@ -246,28 +245,36 @@ class FlowTest(unittest.TestCase):
     def test_only_reviewed_words_are_shown(self) -> None:
         # TC-01: 미검토 단어는 목록에 나오지 않는다 (FR-02, NFR-02)
         make_book(self.book, 400, reviewed=10, other="미검토")
+        reload_book(self.db, self.book)
         view = self.service.today_view(self.now)
         self.assertEqual(view["count"], 10)
         self.assertTrue(all(word["reviewed"] for word in view["words"]))
 
     def test_no_reviewed_words_shows_guidance(self) -> None:
         make_book(self.book, 400, reviewed=0, other="미검토")
+        reload_book(self.db, self.book)
         view = self.service.today_view(self.now)
         self.assertEqual(view["count"], 0)
         self.assertIn("검토 완료 단어가 없습니다", view["message"])
 
-    def test_csv_format_error_shows_line_number_page(self) -> None:
-        # TC-05: 형식이 틀리면 줄 번호가 든 오류 화면을 보여 준다 (FR-01)
-        self.book.write_text("english,meanings,review_status\napple,,검토 완료\n", encoding="utf-8-sig")
-        response = self.client.get("/")
-        self.assertEqual(response.status_code, 500)
-        self.assertIn("2번째 줄", response.get_data(as_text=True))
+    def test_csv_format_error_has_line_number_and_loads_nothing(self) -> None:
+        # TC-05 (2026-12-02 변경): 단어장은 DB에 있고 CSV는 적재할 때만 읽는다.
+        # 형식이 틀린 CSV는 줄 번호가 든 오류를 내고, DB에는 한 단어도 넣지 않는다 (INV-08)
+        bad = Path(self.temp.name) / "bad.csv"
+        bad.write_text("english,meanings,review_status\nbanana,바나나,검토 완료\napple,,검토 완료\n", encoding="utf-8-sig")
+        db, _ = make_db(Path(self.temp.name) / "other.db", Path(self.temp.name) / "none.csv", "other")
+        with self.assertRaises(WordFileError) as context:
+            seed_words(db, bad)
+        self.assertIn("3번째 줄", str(context.exception))
+        self.assertEqual(list_words(db), [])
 
-    def test_csv_format_error_is_json_on_api(self) -> None:
-        self.book.write_text("english,meanings,review_status\napple,,검토 완료\n", encoding="utf-8-sig")
-        response = self.client.post("/api/quiz/start", json={"kind": "daily"})
-        self.assertEqual(response.status_code, 500)
-        self.assertIn("2번째 줄", response.get_json()["error"])
+    def test_quiz_survives_new_service_object(self) -> None:
+        # ADR-11 재검토: 진행 중인 시험은 DB에 있으므로, 서버를 다시 켜도(서비스 객체를 새로 만들어도) 이어서 풀 수 있다
+        started = self.client.post("/api/quiz/start", json={"kind": "daily"}).get_json()
+        self.client.post("/api/quiz/answer", json={"session": started["session"], "answer": "x"})
+        fresh = VocaService(self.db, self.user_id, Path(self.temp.name) / "reports", rng=random.Random(3))
+        result = fresh.answer_quiz(started["session"], "x")
+        self.assertEqual(result["next"]["number"], 3)
 
     def test_report_has_its_own_page(self) -> None:
         # TC-08: 보고서는 /report 화면에서 만든다 (결정 2026-11-11)

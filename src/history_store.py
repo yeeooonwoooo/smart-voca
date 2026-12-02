@@ -1,44 +1,92 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 # 2026-10-28 - 스마트보카 - 암기·시험 이력 저장 (JSON Lines 누적), 기간별 조회
+# 2026-12-02 - 저장소를 history.jsonl에서 SQLite study_log, quiz_items 테이블로 전환
+#              (VOCA-FR-014 암기 이력, VOCA-FR-026 문항 이력, VOCA-FR-034 DB 이력으로 통계, 데이터 설계 v2.0 §3.7·3.9)
 # 파일 위치: src/history_store.py
+#
+# read_history는 예전 이력 줄과 같은 모양의 dict 목록을 돌려준다. 결과·캘린더·보고서가 이 모양을 그대로 쓴다.
+#   공부: {"event": "study", "date", "word"}
+#   시험: {"event": "quiz", "date", "session", "kind", "type", "word", "prompt", "correct", "user_answer", "correct_answer"}
 
 from __future__ import annotations
 
-import json
 from datetime import date
-from pathlib import Path
+
+from config import now_text
+from db import Database
 
 EVENT_STUDY = "study"
 EVENT_QUIZ = "quiz"
+ACTION_STUDY = "study"
+ACTION_KNOWN = "known"
+ACTION_UNKNOWN = "unknown"
 
 
-def append_history(path: Path | str, record: dict) -> None:
-    """이력 한 건을 파일 끝에 한 줄로 추가한다. 기존 줄은 건드리지 않는다."""
-    file_path = Path(path)
-    file_path.parent.mkdir(parents=True, exist_ok=True)
-    with file_path.open("a", encoding="utf-8") as file:
-        file.write(json.dumps(record, ensure_ascii=False) + "\n")
+def record_study(db: Database, user_id: int, day: date, day_number: int, word_keys: list[str]) -> None:
+    """공부 완료: 그날의 단어마다 암기 이력 한 줄씩 남긴다 (INV-04는 호출한 쪽의 study_done 가드로 지킨다)."""
+    _log(db, user_id, day, day_number, word_keys, ACTION_STUDY)
 
 
-def read_history(path: Path | str) -> list[dict]:
-    """이력 파일 전체를 읽는다. 파일이 없으면 빈 목록. 깨진 줄은 건너뛴다."""
-    file_path = Path(path)
-    if not file_path.exists():
-        return []
+def record_known(db: Database, user_id: int, day: date, day_number: int, word_key: str, known: bool) -> None:
+    """'외웠어요' 표시·해제를 암기 이력에 남긴다."""
+    _log(db, user_id, day, day_number, [word_key], ACTION_KNOWN if known else ACTION_UNKNOWN)
 
-    records = []
-    for line in file_path.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
-        try:
-            records.append(json.loads(line))
-        except json.JSONDecodeError:
-            continue
-    return records
+
+def read_history(db: Database, user_id: int) -> list[dict]:
+    """한 사용자의 이력 전체를 시간 순서로 돌려준다. 시험은 끝까지 푼 회차의 문항만 넣는다 (중단한 시험 제외)."""
+    records: list[tuple[str, dict]] = []
+    with db.connect() as conn:
+        for row in conn.execute(
+            "SELECT l.day, w.english, l.created_at, l.id FROM study_log l JOIN words w ON w.id = l.word_id"
+            " WHERE l.user_id = ? AND l.action = ? ORDER BY l.id",
+            (user_id, ACTION_STUDY),
+        ):
+            records.append((row["created_at"], {"event": EVENT_STUDY, "date": row["day"], "word": row["english"]}))
+        for row in conn.execute(
+            "SELECT s.id AS session, s.day, s.kind, i.qtype, i.english, i.prompt, i.is_correct, i.user_answer,"
+            " i.correct_answer, i.answered_at FROM quiz_items i JOIN quiz_sessions s ON s.id = i.session_id"
+            " WHERE i.user_id = ? AND s.finished_at IS NOT NULL ORDER BY s.started_at, i.position",
+            (user_id,),
+        ):
+            records.append(
+                (
+                    row["answered_at"],
+                    {
+                        "event": EVENT_QUIZ,
+                        "date": row["day"],
+                        "session": row["session"],
+                        "kind": row["kind"],
+                        "type": row["qtype"],
+                        "word": row["english"],
+                        "prompt": row["prompt"],
+                        "correct": bool(row["is_correct"]),
+                        "user_answer": row["user_answer"],
+                        "correct_answer": row["correct_answer"],
+                    },
+                )
+            )
+    # 같은 시각이면 원래 순서를 지킨다 (sort는 안정 정렬)
+    records.sort(key=lambda item: item[0])
+    return [record for _, record in records]
 
 
 def filter_period(records: list[dict], start: date, end: date) -> list[dict]:
     """시작일과 종료일(포함)에 해당하는 이력만 남긴다."""
     start_text, end_text = start.isoformat(), end.isoformat()
     return [record for record in records if start_text <= record["date"] <= end_text]
+
+
+def _log(db: Database, user_id: int, day: date, day_number: int, word_keys: list[str], action: str) -> None:
+    created = now_text()
+    with db.connect() as conn:
+        ids = {
+            row["english_key"]: row["id"]
+            for row in conn.execute(
+                f"SELECT id, english_key FROM words WHERE english_key IN ({','.join('?' * len(word_keys))})", word_keys
+            )
+        } if word_keys else {}
+        conn.executemany(
+            "INSERT INTO study_log (user_id, word_id, day, day_number, action, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            [(user_id, ids[key], day.isoformat(), day_number, action, created) for key in word_keys if key in ids],
+        )

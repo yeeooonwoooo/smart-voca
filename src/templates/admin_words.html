@@ -8,7 +8,7 @@
   <dt>{{ name }}</dt><dd><span class="tag {{ {'검토 완료': 'green', '미검토': '', '수정 필요': 'red'}[name] }}">{{ counts[name] }}개</span></dd>
   {% endfor %}
 </dl>
-<div class="callout"><svg aria-hidden="true"><use href="#i-info"/></svg><div class="grow">시험과 오늘의 단어에는 <b>검토 완료</b> 단어만 나와요. 고치면 바꾸기 전 단어장을 같은 폴더에 백업해요.</div></div>
+<div class="callout"><svg aria-hidden="true"><use href="#i-info"/></svg><div class="grow">시험과 오늘의 단어에는 <b>검토 완료</b> 단어만 나와요. 고친 내용은 DB에 바로 저장되고 모든 사용자에게 같이 적용돼요.</div></div>
 
 <form class="toolbar-row" method="get" action="/admin/words">
   <input type="search" name="q" value="{{ query }}" placeholder="영어나 뜻으로 찾기" aria-label="단어 찾기">

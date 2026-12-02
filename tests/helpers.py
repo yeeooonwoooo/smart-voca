@@ -26,3 +26,23 @@ def make_book(path: Path, count: int, reviewed: int | None = None, other: str = 
             writer.writerow(
                 [english, f"뜻{index:03d}/대체{index:03d}", "", f"The {english} is in sentence {index}.", status]
             )
+
+
+def make_db(db_path: Path, book_path: Path, username: str = "tester"):
+    """빈 DB를 만들고 단어장 CSV를 적재한 뒤 사용자 한 명을 만든다. (db, user_id)를 돌려준다. (2026-12-02 SQLite 전환)"""
+    from db import Database
+    from user_store import UserStore
+    from word_store import seed_words
+
+    db = Database(db_path)
+    db.init()
+    seed_words(db, book_path)
+    user = UserStore(db, db_path.parent / "reports").create(username, "secret123")
+    return db, user["id"]
+
+
+def reload_book(db, book_path: Path) -> None:
+    """테스트 도중 단어장 CSV를 바꾼 뒤 DB 단어장을 그 내용으로 통째로 바꾼다."""
+    from word_store import load_word_csv, replace_words
+
+    replace_words(db, load_word_csv(book_path))

@@ -2,20 +2,22 @@
 # -*- coding: utf-8 -*-
 # 2026-11-13 - 스마트보카 - 로그인 모드 테스트 (로그인 전 홈, 로그인, 회원가입, 사용자별 기록, 관리 화면, CSRF)
 # 2026-11-26 - 처음 설정 화면 대신 첫 가입자가 관리자가 되도록 바뀐 것에 맞춰 수정
+# 2026-12-02 - SQLite 전환: 계정·진도 확인을 users.json/progress.json 대신 DB로, 예전 기록 옮기기 테스트는 DB 생성 테스트로 교체
 # 파일 위치: tests/test_auth.py
 # 실행 방법: 프로젝트 루트에서 `python -m unittest discover -s tests -v`
 
-import json
 import re
 import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
 
-from helpers import make_book
+from helpers import make_book  # src 경로를 sys.path에 넣으므로 먼저 가져온다
+from db import TABLES, Database
+from progress_store import read_state
 from user_store import UserError, UserStore
 from web_app import create_app
-from word_store import load_word_csv
+from word_store import list_words
 
 
 class AuthTest(unittest.TestCase):
@@ -26,6 +28,8 @@ class AuthTest(unittest.TestCase):
         make_book(self.book, 120)
         self.app = create_app(today_fn=lambda: date(2026, 11, 1), data_dir=self.data, book_path=self.book)
         self.client = self.app.test_client()
+        self.db = Database(self.data / "voca.db")
+        self.users = UserStore(self.db, self.data / "reports")
 
     def tearDown(self) -> None:
         self.temp.cleanup()
@@ -45,6 +49,10 @@ class AuthTest(unittest.TestCase):
 
     def signup(self, client, username: str) -> None:
         client.post("/signup", data={"username": username, "password": "pass1234", "password2": "pass1234"})
+
+    def today_words(self, username: str) -> dict:
+        state = read_state(self.db, self.users.get(username)["id"])
+        return state["days"]["2026-11-01"]
 
     # --- 로그인 전 홈, 첫 가입, 로그인 ---
 
@@ -71,22 +79,32 @@ class AuthTest(unittest.TestCase):
     def test_only_first_signup_becomes_admin(self) -> None:
         self.setup_admin()
         self.signup(self.app.test_client(), "student1")
-        roles = {user["username"]: user["role"] for user in json.loads((self.data / "users.json").read_text(encoding="utf-8"))["users"]}
+        roles = {user["username"]: user["role"] for user in self.users.list_users()}
         self.assertEqual(roles, {"teacher": "admin", "student1": "user"})
 
     def test_setup_creates_admin_and_logs_in(self) -> None:
         self.setup_admin()
         self.assertEqual(self.client.get("/").status_code, 200)
-        users = json.loads((self.data / "users.json").read_text(encoding="utf-8"))["users"]
-        self.assertEqual(users[0]["role"], "admin")
-        # 비밀번호 원문은 저장하지 않는다
-        self.assertNotIn("secret123", (self.data / "users.json").read_text(encoding="utf-8"))
+        self.assertEqual(self.users.list_users()[0]["role"], "admin")
+        # 비밀번호 원문은 저장하지 않고, 화면용 사용자 정보에는 해시도 넣지 않는다
+        with self.db.connect() as conn:
+            stored = conn.execute("SELECT password_hash FROM users WHERE username = 'teacher'").fetchone()[0]
+        self.assertNotIn("secret123", stored)
+        self.assertNotIn("password_hash", self.users.get("teacher"))
 
-    def test_setup_moves_legacy_records_to_admin(self) -> None:
-        (self.data / "progress.json").write_text('{"start_date": null, "shown": [], "days": {}}', encoding="utf-8")
+    def test_empty_db_creates_tables_and_loads_words(self) -> None:
+        # VOCA-NFR-003: 빈 DB에서 시작하면 테이블을 만들고 단어장을 적재한다. 다시 시작해도 두 번 넣지 않는다
+        self.assertEqual(self.db.table_names(), sorted(TABLES))
+        self.assertEqual(len(list_words(self.db)), 120)
+        create_app(today_fn=lambda: date(2026, 11, 1), data_dir=self.data, book_path=self.book)
+        self.assertEqual(len(list_words(self.db)), 120)
+
+    def test_records_survive_restart(self) -> None:
         self.setup_admin()
-        self.assertFalse((self.data / "progress.json").exists())
-        self.assertTrue((self.data / "users" / "teacher" / "progress.json").exists())
+        self.client.post("/today/study-done", data={"csrf_token": self.token()})
+        restarted = create_app(today_fn=lambda: date(2026, 11, 1), data_dir=self.data, book_path=self.book).test_client()
+        restarted.post("/login", data={"username": "teacher", "password": "secret123"})
+        self.assertIn("남은 할 일 <b>1개</b>", restarted.get("/").get_data(as_text=True))
 
     def test_login_required_after_logout(self) -> None:
         self.setup_admin()
@@ -130,21 +148,25 @@ class AuthTest(unittest.TestCase):
         first = self.client.get("/today")  # 관리자도 오늘의 단어를 정한다
         self.assertEqual(first.status_code, 200)
         student.get("/today")
-        # 오늘의 단어는 무작위라서, 학생 진도 파일에서 오늘 목록의 첫 단어를 쓴다
-        student_file = self.data / "users" / "student1" / "progress.json"
-        word = json.loads(student_file.read_text(encoding="utf-8"))["days"]["2026-11-01"]["words"][0]
+        # 오늘의 단어는 무작위라서, 학생 진도에서 오늘 목록의 첫 단어를 쓴다
+        word = self.today_words("student1")["words"][0]
         response = student.post("/api/today/known", json={"english": word, "known": True}, headers={"X-CSRF-Token": token})
         self.assertEqual(response.status_code, 200)
-        student_state = json.loads((self.data / "users" / "student1" / "progress.json").read_text(encoding="utf-8"))
-        admin_state = json.loads((self.data / "users" / "teacher" / "progress.json").read_text(encoding="utf-8"))
-        self.assertEqual(student_state["days"]["2026-11-01"]["known"], [word])
-        self.assertEqual(admin_state["days"]["2026-11-01"].get("known", []), [])
+        self.assertEqual(self.today_words("student1")["known"], [word])
+        self.assertEqual(self.today_words("teacher")["known"], [])
+        # 암기 이력(VOCA-FR-014)도 학생 것만 남는다: 사용자, 시각, 단어, 일차
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT u.username, w.english_key, l.day_number, l.action, l.created_at FROM study_log l"
+                " JOIN users u ON u.id = l.user_id JOIN words w ON w.id = l.word_id"
+            ).fetchall()
+        self.assertEqual([(r[0], r[1], r[2], r[3]) for r in rows], [("student1", word, 1, "known")])
+        self.assertTrue(rows[0][4])
 
     def test_post_without_csrf_token_is_refused(self) -> None:
         self.setup_admin()
         self.client.get("/today")
-        admin_file = self.data / "users" / "teacher" / "progress.json"
-        word = json.loads(admin_file.read_text(encoding="utf-8"))["days"]["2026-11-01"]["words"][0]
+        word = self.today_words("teacher")["words"][0]
         response = self.client.post("/api/today/known", json={"english": word, "known": True})
         self.assertEqual(response.status_code, 400)
         self.assertEqual(self.client.post("/today/study-done").status_code, 400)
@@ -180,13 +202,19 @@ class AuthTest(unittest.TestCase):
         self.assertEqual(login.status_code, 302)
 
         # 확인 칸이 틀리면 지우지 않는다
+        student.get("/today")
+        student_id = self.users.get("student1")["id"]
         self.client.post("/admin/users/student1/delete", data={"csrf_token": self.token(), "confirm": "x"})
-        self.assertTrue((self.data / "users" / "student1").exists())
+        self.assertIsNotNone(self.users.get("student1"))
         self.client.post("/admin/users/student1/delete", data={"csrf_token": self.token(), "confirm": "student1"})
-        self.assertFalse((self.data / "users" / "student1").exists())
+        self.assertIsNone(self.users.get("student1"))
+        # 그 사람의 진도 행도 함께 지워진다 (ON DELETE CASCADE)
+        with self.db.connect() as conn:
+            left = conn.execute("SELECT COUNT(*) FROM study_day_words WHERE user_id = ?", (student_id,)).fetchone()[0]
+        self.assertEqual(left, 0)
 
     def test_last_admin_cannot_be_demoted(self) -> None:
-        store = UserStore(self.data / "users.json", self.data / "users")
+        store = self.users
         store.create("boss", "secret123", role="admin")
         with self.assertRaises(UserError):
             store.update("boss", role="user")
@@ -203,11 +231,12 @@ class AuthTest(unittest.TestCase):
             "/admin/words/save",
             data={"csrf_token": token, "english": "brandnew", "meanings": "새 단어", "review_status": "검토 완료"},
         )
-        words = {word.english: word for word in load_word_csv(self.book)}
+        words = {word.english: word for word in list_words(self.db)}
         self.assertEqual(words["word000"].meanings, ["고친 뜻", "둘째 뜻"])
         self.assertEqual(words["word000"].review_status, "수정 필요")
         self.assertIn("brandnew", words)
-        self.assertTrue(list(self.book.parent.glob("_backup_*.csv")))
+        # 단어장 원본 CSV는 바뀌지 않는다 (DB에만 저장)
+        self.assertNotIn("brandnew", self.book.read_text(encoding="utf-8-sig"))
         # 중복 단어는 거절한다
         dup = self.client.post("/admin/words/save", data={"csrf_token": token, "english": "word001", "meanings": "뜻"})
         self.assertEqual(dup.status_code, 400)

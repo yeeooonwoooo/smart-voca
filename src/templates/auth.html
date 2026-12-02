@@ -29,9 +29,6 @@
     {% if mode == 'login' and no_users %}
     <div class="callout blue"><svg aria-hidden="true"><use href="#i-info"/></svg><div class="grow">아직 만든 계정이 없어요. <a href="/signup">회원가입</a>부터 해 주세요.</div></div>
     {% endif %}
-    {% if mode == 'signup' and legacy %}
-    <div class="callout blue"><svg aria-hidden="true"><use href="#i-info"/></svg><div class="grow">지금까지의 학습 기록이 있어요. 가입하면 이 계정으로 옮겨요.</div></div>
-    {% endif %}
 
     <form method="post" action="/{{ mode }}" novalidate>
       {% if mode == 'login' %}<input type="hidden" name="next" value="{{ next or '' }}">{% endif %}
