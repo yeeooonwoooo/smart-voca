@@ -9,7 +9,7 @@ import unittest
 from datetime import date, timedelta
 
 from helpers import make_book  # noqa: F401  (경로 설정)
-from daily import DAILY_SIZE, next_weekly_date, todays_words, weekly_due_date, weekly_pool
+from daily import DAILY_SIZE, choose_review_keys, next_weekly_date, todays_words, weekly_due_date, weekly_pool
 from progress_store import empty_state
 from word_store import Word
 
@@ -122,6 +122,44 @@ class WeeklyTest(unittest.TestCase):
         pool = weekly_pool(self.state, by_key, today)
         self.assertEqual(len(pool), 350)
         self.assertEqual(len({w.key for w in pool}), 350)
+
+
+class ReviewWordsTest(unittest.TestCase):
+    """복습 단어 섞기 (VOCA-FR-013, 2026-12-02)."""
+
+    def setUp(self) -> None:
+        self.words = make_words(200, reviewed=200)
+        self.by_key = {w.key: w for w in self.words}
+        self.usable = set(self.by_key)
+        self.state = empty_state()
+        todays_words(self.state, self.words, self.by_key, date(2026, 11, 1), random.Random(1), daily_size=10)
+
+    def test_half_from_previous_day_half_from_wrong(self) -> None:
+        yesterday = set(self.state["days"]["2026-11-01"]["words"])
+        wrong = {"w150": 3, "w151": 5, "w152": 1, "w153": 4}
+        keys = choose_review_keys(self.state, date(2026, 11, 2), 6, wrong, self.usable, random.Random(2))
+        self.assertEqual(len(keys), 6)
+        self.assertEqual(len([key for key in keys if key in yesterday]), 3)
+        # 자주 틀린 단어는 틀린 횟수가 많은 순서로
+        self.assertEqual([key for key in keys if key not in yesterday], ["w151", "w153", "w150"])
+
+    def test_previous_day_is_last_study_day_not_calendar_yesterday(self) -> None:
+        yesterday = set(self.state["days"]["2026-11-01"]["words"])
+        keys = choose_review_keys(self.state, date(2026, 11, 5), 4, {}, self.usable, random.Random(2))
+        self.assertEqual(len(keys), 4)
+        self.assertTrue(set(keys) <= yesterday)
+
+    def test_first_day_has_no_review(self) -> None:
+        self.assertEqual(choose_review_keys(empty_state(), date(2026, 11, 1), 6, {}, self.usable, random.Random(1)), [])
+
+    def test_review_words_are_appended_and_not_counted_as_shown(self) -> None:
+        review = choose_review_keys(self.state, date(2026, 11, 2), 4, {}, self.usable, random.Random(3))
+        todays = todays_words(self.state, self.words, self.by_key, date(2026, 11, 2), random.Random(4), 10, review)
+        record = self.state["days"]["2026-11-02"]
+        self.assertEqual(len(todays), 14)
+        self.assertEqual(record["review"], review)
+        self.assertEqual(record["words"][-4:], review)
+        self.assertEqual(len(self.state["shown"]), 20)  # 새 단어만 출제 순환에 들어간다
 
 
 if __name__ == "__main__":

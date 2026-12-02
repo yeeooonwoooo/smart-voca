@@ -70,6 +70,21 @@ def read_history(db: Database, user_id: int) -> list[dict]:
     return [record for _, record in records]
 
 
+def wrong_counts(db: Database, user_id: int) -> dict[str, int]:
+    """단어별 틀린 횟수 (끝까지 푼 시험만, 지금 단어장에 있는 단어만). 키는 영어 키(casefold).
+
+    복습 단어 고르기(VOCA-FR-013)와 자주 틀리는 단어 통계(VOCA-FR-033)가 같이 쓴다.
+    """
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT w.english_key, COUNT(*) AS wrong FROM quiz_items i"
+            " JOIN quiz_sessions s ON s.id = i.session_id JOIN words w ON w.id = i.word_id"
+            " WHERE i.user_id = ? AND i.is_correct = 0 AND s.finished_at IS NOT NULL GROUP BY w.english_key",
+            (user_id,),
+        ).fetchall()
+    return {row["english_key"]: row["wrong"] for row in rows}
+
+
 def filter_period(records: list[dict], start: date, end: date) -> list[dict]:
     """시작일과 종료일(포함)에 해당하는 이력만 남긴다."""
     start_text, end_text = start.isoformat(), end.isoformat()

@@ -12,13 +12,14 @@ import random
 from datetime import date, timedelta
 from pathlib import Path
 
-from daily import DAILY_SIZE, QUIZ_SIZE, next_weekly_date, todays_words, weekly_due_date, weekly_pool
+from daily import QUIZ_SIZE, choose_review_keys, next_weekly_date, todays_words, weekly_due_date, weekly_pool
 from db import Database
-from history_store import EVENT_QUIZ, filter_period, read_history, record_known, record_study
+from history_store import EVENT_QUIZ, filter_period, read_history, record_known, record_study, wrong_counts
 from progress_store import day_number_for, day_record, get_day, read_state, write_state
 from quiz import QTYPE_LABELS, QUIZ_MODE_LABELS, QUIZ_MODE_MIXED, QUIZ_MODES, Question, QuizError, build_quiz, grade
 from quiz_store import StaleAnswerError, create_session, load_session, record_answer
 from report import build_report
+from settings_store import get_settings, review_count
 from word_store import REVIEW_STATUSES, STATUS_REVIEWED, Word, list_words, update_review_status
 
 KIND_DAILY = "daily"
@@ -60,14 +61,30 @@ class VocaService:
     def _save(self, state: dict) -> None:
         write_state(self.db, self.user_id, state)
 
+    def settings(self) -> dict:
+        return get_settings(self.db, self.user_id)
+
+    def _todays(self, state: dict, reviewed: list[Word], by_key: dict[str, Word], today: date) -> list[Word]:
+        """오늘의 단어. 처음 정하는 날이면 설정의 하루 학습량만큼 새 단어를 고르고 복습 단어를 섞는다 (VOCA-FR-011·013)."""
+        record = get_day(state, today)
+        settings = self.settings()
+        review_keys: list[str] = []
+        if not (record and record["words"]):
+            review_keys = choose_review_keys(
+                state, today, review_count(settings), wrong_counts(self.db, self.user_id),
+                {word.key for word in reviewed}, self.rng,
+            )
+        return todays_words(state, reviewed, by_key, today, self.rng, settings["daily_size"], review_keys)
+
     # --- 오늘의 단어 ---
 
     def today_view(self, today: date) -> dict:
         words, reviewed, by_key, state = self._context()
-        todays = todays_words(state, reviewed, by_key, today, self.rng)
+        todays = self._todays(state, reviewed, by_key, today)
         self._save(state)
         record = get_day(state, today) or {"words": [], "study_done": False, "quiz_done": []}
         known = set(record.get("known", []))
+        review = set(record.get("review", []))
         weekly_today = weekly_due_date(state, today)
         weekly_pending = weekly_today is not None and KIND_WEEKLY not in record["quiz_done"]
         message = ""
@@ -78,10 +95,11 @@ class VocaService:
         return {
             "date": today.isoformat(),
             "day_number": day_number_for(state, today) if todays else None,
-            "words": [dict(word_payload(word), known=word.key in known) for word in todays],
+            "words": [dict(word_payload(word), known=word.key in known, review=word.key in review) for word in todays],
             "known_count": sum(1 for word in todays if word.key in known),
             "count": len(todays),
-            "target": DAILY_SIZE,
+            "review_count": sum(1 for word in todays if word.key in review),
+            "target": self.settings()["daily_size"],
             "study_done": bool(record["study_done"]),
             "daily_done": KIND_DAILY in record["quiz_done"],
             "daily_ready": len(todays) >= QUIZ_SIZE and KIND_DAILY not in record["quiz_done"],
@@ -93,7 +111,7 @@ class VocaService:
 
     def mark_study_done(self, today: date) -> None:
         words, reviewed, by_key, state = self._context()
-        todays = todays_words(state, reviewed, by_key, today, self.rng)
+        todays = self._todays(state, reviewed, by_key, today)
         if not todays:
             raise ServiceError("오늘 보여 줄 단어가 없어서 공부 완료를 기록할 수 없습니다.")
         record = day_record(state, today)
@@ -107,7 +125,7 @@ class VocaService:
     def set_known(self, today: date, english: str, known: bool) -> dict:
         """오늘의 단어 하나를 '외웠어요'로 표시하거나 해제한다. 오늘 목록에 없는 단어는 거절한다."""
         words, reviewed, by_key, state = self._context()
-        todays = todays_words(state, reviewed, by_key, today, self.rng)
+        todays = self._todays(state, reviewed, by_key, today)
         keys = [word.key for word in todays]
         key = english.casefold()
         if key not in keys:
@@ -136,7 +154,7 @@ class VocaService:
         if mode not in QUIZ_MODES:
             raise ServiceError("시험 유형이 올바르지 않습니다.")
         words, reviewed, by_key, state = self._context()
-        todays = todays_words(state, reviewed, by_key, today, self.rng)
+        todays = self._todays(state, reviewed, by_key, today)
         record = day_record(state, today)
 
         if kind == KIND_DAILY:
@@ -250,13 +268,14 @@ class VocaService:
         record = get_day(state, day)
         todays = [by_key[key] for key in record["words"] if key in by_key] if record else []
         known = set(record.get("known", [])) if record else set()
+        review = set(record.get("review", [])) if record else set()
         history = self._history()
         sessions = self._quiz_sessions_by_day(history).get(day.isoformat(), [])
         return {
             "date": day.isoformat(),
             "study_done": bool(record and record["study_done"]),
             "day_number": record.get("day_number") if record else None,
-            "words": [dict(word_payload(word), known=word.key in known) for word in todays],
+            "words": [dict(word_payload(word), known=word.key in known, review=word.key in review) for word in todays],
             "known_count": sum(1 for word in todays if word.key in known),
             "sessions": sessions,
         }

@@ -9,6 +9,7 @@
 #    "shown": ["abandon", ...],                       ← study_cycle
 #    "days": {"2026-12-02": {"words": [...],          ← study_day_words (position 순서)
 #                            "known": [...],          ← study_day_words.known
+#                            "review": [...],         ← study_day_words.is_review (복습으로 섞은 단어, VOCA-FR-013)
 #                            "study_done": bool,      ← study_days.study_done
 #                            "quiz_done": ["daily"],  ← quiz_sessions.finished_at에서 계산 (읽기 전용)
 #                            "day_number": 1}}}       ← study_days.day_number (n일차)
@@ -27,7 +28,7 @@ def empty_state() -> dict:
 
 
 def new_day() -> dict:
-    return {"words": [], "study_done": False, "quiz_done": [], "known": [], "day_number": None}
+    return {"words": [], "study_done": False, "quiz_done": [], "known": [], "review": [], "day_number": None}
 
 
 def read_state(db: Database, user_id: int) -> dict:
@@ -53,7 +54,7 @@ def read_state(db: Database, user_id: int) -> dict:
             record["day_number"] = row["day_number"]
             state["days"][row["day"]] = record
         for row in conn.execute(
-            "SELECT d.day, w.english_key, d.known FROM study_day_words d JOIN words w ON w.id = d.word_id"
+            "SELECT d.day, w.english_key, d.known, d.is_review FROM study_day_words d JOIN words w ON w.id = d.word_id"
             " WHERE d.user_id = ? ORDER BY d.day, d.position",
             (user_id,),
         ):
@@ -61,6 +62,8 @@ def read_state(db: Database, user_id: int) -> dict:
             record["words"].append(row["english_key"])
             if row["known"]:
                 record["known"].append(row["english_key"])
+            if row["is_review"]:
+                record["review"].append(row["english_key"])
         # 시험 완료는 끝까지 푼 회차(finished_at)로 계산한다. 같은 종류는 한 번만 (INV-03)
         for row in conn.execute(
             "SELECT day, kind, MIN(finished_at) AS first_done FROM quiz_sessions"
@@ -117,10 +120,12 @@ def write_state(db: Database, user_id: int, state: dict) -> None:
                 )
 
             known = set(record.get("known", []))
+            review = set(record.get("review", []))
             if record["words"] and not before["words"]:
                 conn.executemany(
-                    "INSERT OR IGNORE INTO study_day_words (user_id, day, word_id, position, known) VALUES (?, ?, ?, ?, ?)",
-                    [(user_id, day, ids[key], position, int(key in known))
+                    "INSERT OR IGNORE INTO study_day_words (user_id, day, word_id, position, known, is_review)"
+                    " VALUES (?, ?, ?, ?, ?, ?)",
+                    [(user_id, day, ids[key], position, int(key in known), int(key in review))
                      for position, key in enumerate(record["words"]) if key in ids],
                 )
             elif known != set(before["known"]):

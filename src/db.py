@@ -6,6 +6,7 @@
 # 테이블 정의는 docs/설계_261202_데이터 설계 v2.0.md §3과 같다.
 # 앱이 시작될 때 Database.init()이 CREATE TABLE IF NOT EXISTS로 테이블을 만들어서, 빈 DB에서도 시작할 수 있다.
 # 2026-12-02 v2 - study_log에 english를 두고 word_id는 단어 삭제 시 NULL로 (단어를 지워도 암기 이력은 남게, VOCA-FR-002)
+# 2026-12-02 v3 - study_day_words.is_review: 그날 단어 중 복습으로 섞은 단어 표시 (VOCA-FR-013)
 
 from __future__ import annotations
 
@@ -14,7 +15,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -60,6 +61,7 @@ CREATE TABLE IF NOT EXISTS study_day_words (
     word_id INTEGER NOT NULL REFERENCES words(id) ON DELETE CASCADE,
     position INTEGER NOT NULL,
     known INTEGER NOT NULL DEFAULT 0,
+    is_review INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (user_id, day, word_id),
     FOREIGN KEY (user_id, day) REFERENCES study_days(user_id, day) ON DELETE CASCADE
 );
@@ -137,6 +139,8 @@ class Database:
             version = conn.execute("PRAGMA user_version").fetchone()[0]
             if version == 1:
                 _migrate_v1_to_v2(conn)
+            if 1 <= version < 3:
+                _migrate_v2_to_v3(conn)
             conn.executescript(SCHEMA)
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
@@ -176,3 +180,10 @@ def _migrate_v1_to_v2(conn: sqlite3.Connection) -> None:
         " FROM study_log_v1 l LEFT JOIN words w ON w.id = l.word_id"
     )
     conn.execute("DROP TABLE study_log_v1")
+
+
+def _migrate_v2_to_v3(conn: sqlite3.Connection) -> None:
+    """study_day_words에 is_review 열을 더한다. 기존 날의 단어는 모두 새 단어(0)로 본다."""
+    columns = [row[1] for row in conn.execute("PRAGMA table_info(study_day_words)")]
+    if "is_review" not in columns:
+        conn.execute("ALTER TABLE study_day_words ADD COLUMN is_review INTEGER NOT NULL DEFAULT 0")
