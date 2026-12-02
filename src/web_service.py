@@ -22,6 +22,8 @@ from quiz import (
 from quiz_store import StaleAnswerError, create_session, load_session, record_answer
 from report import build_report
 from settings_store import get_settings, review_count
+from charts import rate_line
+from stats_store import current_day_number, daily_trend, memorized_progress, session_trend, top_wrong_words
 from word_store import REVIEW_STATUSES, STATUS_REVIEWED, Word, list_words, update_review_status
 
 KIND_DAILY = "daily"
@@ -304,8 +306,11 @@ class VocaService:
         sessions.reverse()
         return sorted(sessions, key=lambda item: item["date"], reverse=True)
 
-    def stats(self, today: date) -> dict:
+    def stats(self, today: date, top: int = 10) -> dict:
+        """학습 현황 (VOCA-FR-031~034). 진척 값은 모두 DB 이력에서 SQL로 계산한다 (stats_store)."""
         words, reviewed, by_key, state = self._context()
+        sessions = session_trend(self.db, self.user_id)
+        days = daily_trend(self.db, self.user_id)
         study_days = {
             key for key, record in state["days"].items() if record.get("study_done") or record.get("quiz_done")
         }
@@ -324,6 +329,14 @@ class VocaService:
             else {"date": next_date.isoformat(), "days_left": (next_date - today).days},
             "review": {"reviewed": len(reviewed), "total": len(words)},
             "recent_results": self.results()[:RECENT_RESULT_COUNT],
+            "current_day": current_day_number(self.db, self.user_id),
+            "memorized": memorized_progress(self.db, self.user_id),
+            "session_trend": sessions,
+            "daily_trend": days,
+            "session_chart": rate_line(sessions, "number"),
+            "daily_chart": rate_line(days, "date"),
+            "top_wrong": top_wrong_words(self.db, self.user_id, top),
+            "top": top,
         }
 
     def learning_summary(self) -> dict:
