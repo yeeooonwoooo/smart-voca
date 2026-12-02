@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}낱말카드{% endblock %}
+{% block body_class %}focus{% endblock %}
+{% block content %}
+{# 2026-12-02 - 카드 모드 (VOCA-FR-012): 오늘의 단어를 한 장씩 보고 뜻을 확인한다. 화면 동작은 today.js를 같이 쓴다 #}
+<div class="set-head">
+  <p class="message"><a href="/today">오늘의 단어</a> / 낱말카드</p>
+  <h1 class="page-title">{% if view.day_number %}{{ view.day_number }}일차 {% endif %}낱말카드</h1>
+  <p class="set-meta">
+    <span>{{ view.date }}</span><span>새 단어 {{ view.count - view.review_count }}개</span>
+    {% if view.review_count %}<span class="tag blue">복습 {{ view.review_count }}개</span>{% endif %}
+  </p>
+</div>
+{% if view.message %}<div class="callout red"><svg aria-hidden="true"><use href="#i-info"/></svg><div class="grow">{{ view.message }}</div></div>{% endif %}
+{% if view.words %}
+<section id="cards" class="study-block" aria-label="낱말카드">
+  <div class="flash" id="flash"></div>
+  <div class="flash-options">
+    <label class="toggle"><input type="checkbox" id="unknown-only"> 못 외운 단어만</label>
+    <div class="meter green" id="known-meter" role="img" aria-label="외운 단어 {{ view.count }}개 중 {{ view.known_count }}개"><div class="bar"><div style="width: {{ (view.known_count * 100 / view.count) | round }}%"></div></div><b>외운 단어 <span id="known-count">{{ view.known_count }}</span> / {{ view.count }}</b></div>
+  </div>
+</section>
+<div class="action-bar">
+  <div class="action-bar-inner">
+    <span class="action-bar-note">복습 단어는 전날 단어와 자주 틀린 단어에서 골랐어요.</span>
+    <a class="button ghost" href="/today#list">목록으로 보기</a>
+    {% if view.daily_ready %}<a class="button primary" href="/quiz?kind=daily">일일 시험 시작</a>{% endif %}
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+{% if view.words %}
+<script>
+  // 낱말카드에서 쓰는 오늘의 단어 (서버가 만든 JSON)
+  const TODAY_WORDS = {{ view.words | tojson }};
+</script>
+<script src="{{ url_for('static', filename='js/today.js') }}"></script>
+{% endif %}
+{% endblock %}

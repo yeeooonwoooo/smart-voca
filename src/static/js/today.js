@@ -1,6 +1,7 @@
 // 2026-11-13 - 스마트보카 - 오늘의 단어 화면 (위쪽 낱말카드 + 아래 단어 목록, 뜻 가리기, 외웠어요 체크 저장)
+// 2026-12-02 - 카드 모드 화면(/study/cards)도 같이 쓴다. 목록이 없는 화면에서는 목록 부분을 건너뛴다. 복습 단어 표시
 // 파일 위치: src/static/js/today.js
-// TODAY_WORDS(서버가 넣은 오늘의 단어 배열)를 쓴다. 외웠어요 체크는 /api/today/known으로 진도 파일에 저장한다.
+// TODAY_WORDS(서버가 넣은 오늘의 단어 배열)를 쓴다. 외웠어요 체크는 /api/today/known으로 DB에 저장한다 (암기 이력).
 
 const listView = document.getElementById("list");
 const cardView = document.getElementById("cards");
@@ -73,9 +74,9 @@ function alertBanner(message) {
   banner.textContent = message;
 }
 
-// --- 목록 보기 ---
+// --- 목록 보기 (오늘의 단어 화면에만 있다) ---
 
-document.getElementById("word-list").addEventListener("click", (event) => {
+document.getElementById("word-list")?.addEventListener("click", (event) => {
   const row = event.target.closest(".word-item");
   if (!row) return;
   const word = words.find((item) => item.english === row.dataset.english);
@@ -89,7 +90,7 @@ document.getElementById("word-list").addEventListener("click", (event) => {
   }
 });
 
-hideMeaning.addEventListener("change", () => {
+hideMeaning?.addEventListener("change", () => {
   listView.classList.toggle("hide-meaning", hideMeaning.checked);
   document.querySelectorAll(".word-item.reveal").forEach((row) => row.classList.remove("reveal"));
   savePref("hideMeaning", hideMeaning.checked ? "1" : "0");
@@ -118,6 +119,7 @@ function renderCard() {
 
   const meta = makeElement("div", "", "flash-meta");
   meta.append(makeElement("span", `${cardIndex + 1} / ${cards.length}`), makeElement("span", unknownOnly.checked ? "못 외운 단어" : "전체 단어"));
+  if (word.review) meta.append(makeElement("span", "복습", "tag blue"));
 
   const card = makeElement("button", "", `flash-card${flipped ? " flipped" : ""}${word.known ? " is-known" : ""}`);
   card.type = "button";
@@ -226,6 +228,8 @@ unknownOnly.addEventListener("change", () => {
 
 // --- 처음 화면 ---
 
-hideMeaning.checked = loadPref("hideMeaning", "0") === "1";
-listView.classList.toggle("hide-meaning", hideMeaning.checked);
+if (hideMeaning && listView) {
+  hideMeaning.checked = loadPref("hideMeaning", "0") === "1";
+  listView.classList.toggle("hide-meaning", hideMeaning.checked);
+}
 renderCard();

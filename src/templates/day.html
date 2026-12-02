@@ -2,7 +2,7 @@
 {% block title %}{{ detail.date }}{% endblock %}
 {% block content %}
 <p class="message"><a href="/calendar">캘린더</a> / {{ detail.date }}</p>
-<h1 class="doc-title" style="margin-top:12px">{{ detail.date }}</h1>
+<h1 class="doc-title" style="margin-top:12px">{{ detail.date }}{% if detail.day_number %} · {{ detail.day_number }}일차{% endif %}</h1>
 <dl class="props">
   <dt><svg aria-hidden="true"><use href="#i-check"/></svg>공부</dt>
   <dd>{% if detail.study_done %}<span class="tag green">완료</span>{% else %}<span class="tag">아직</span>{% endif %}</dd>

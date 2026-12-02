@@ -299,5 +299,42 @@ class FlowTest(unittest.TestCase):
         self.assertEqual({item["type"] for item in session["items"]}, {"ko2en", "en2ko", "ox", "blank"})
 
 
+    # --- 카드 모드와 복습 (4단계, VOCA-FR-011~013) ---
+
+    def test_day_number_and_review_words_on_second_day(self) -> None:
+        first = self.service.today_view(self.now)
+        self.assertEqual(first["day_number"], 1)
+        self.assertEqual(first["review_count"], 0)
+        started = self.client.post("/api/quiz/start", json={"kind": "daily"}).get_json()
+        self.answer_all(started["session"], "정답아님")
+        self.now = date(2026, 11, 3)  # 하루 쉬어도 다음 공부일이 2일차
+        second = self.service.today_view(self.now)
+        self.assertEqual(second["day_number"], 2)
+        self.assertEqual(second["review_count"], 6)  # 30개 × 20%
+        self.assertEqual(second["count"], 36)
+        review = [word["english"] for word in second["words"] if word["review"]]
+        yesterday = {word["english"] for word in first["words"]}
+        self.assertTrue(set(review) <= yesterday)  # 전날 단어와 전날 틀린 단어
+        page = self.client.get("/today").get_data(as_text=True)
+        self.assertIn("2일차 오늘의 단어", page)
+        self.assertIn("복습 6개", page)
+
+    def test_daily_size_follows_settings(self) -> None:
+        from settings_store import save_settings
+        save_settings(self.db, self.user_id, {"daily_size": 12, "review_ratio": 0})
+        self.assertEqual(self.service.today_view(self.now)["count"], 12)
+
+    def test_card_mode_page(self) -> None:
+        page = self.client.get("/study/cards")
+        self.assertEqual(page.status_code, 200)
+        text = page.get_data(as_text=True)
+        self.assertIn("1일차 낱말카드", text)
+        self.assertIn('id="flash"', text)
+        self.assertNotIn('id="word-list"', text)
+        self.assertIn("TODAY_WORDS", text)
+        # 오늘의 단어 화면과 같은 목록을 쓴다
+        self.assertIn('href="/study/cards"', self.client.get("/today").get_data(as_text=True))
+
+
 if __name__ == "__main__":
     unittest.main()

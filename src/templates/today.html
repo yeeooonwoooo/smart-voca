@@ -5,9 +5,10 @@
 
 {% set has_words = view.words | length > 0 %}
 <div class="set-head">
-  <h1 class="page-title">오늘의 단어</h1>
+  <h1 class="page-title">{% if view.day_number %}{{ view.day_number }}일차 {% endif %}오늘의 단어</h1>
   <p class="set-meta">
-    <span>{{ view.date }}</span><span>단어 {{ view.count }}개</span>
+    <span>{{ view.date }}</span><span>새 단어 {{ view.count - view.review_count }}개</span>
+    {% if view.review_count %}<span class="tag blue">복습 {{ view.review_count }}개</span>{% endif %}
     {% if view.daily_done %}<span class="tag green">일일 시험 완료</span>{% elif view.study_done %}<span class="tag blue">공부 완료</span>{% else %}<span class="tag yellow">외우는 중</span>{% endif %}
   </p>
 </div>
@@ -28,7 +29,7 @@
 
 {% if has_words %}
 <nav class="mode-pills" aria-label="학습 방법">
-  <a href="#cards" class="mode-pill"><svg aria-hidden="true"><use href="#i-cards"/></svg>낱말카드</a>
+  <a href="/study/cards" class="mode-pill"><svg aria-hidden="true"><use href="#i-cards"/></svg>카드 모드</a>
   <a href="#list" class="mode-pill"><svg aria-hidden="true"><use href="#i-doc"/></svg>단어 목록</a>
   {% if view.daily_ready %}<a href="/quiz?kind=daily" class="mode-pill"><svg aria-hidden="true"><use href="#i-check"/></svg>일일 시험</a>
   {% else %}<span class="mode-pill disabled" aria-disabled="true"><svg aria-hidden="true"><use href="#i-check"/></svg>일일 시험</span>{% endif %}
@@ -54,6 +55,7 @@
     <li class="word-item {{ 'known' if word.known else '' }}" data-english="{{ word.english }}">
       <div class="word-head">
         <span class="word-en" lang="en">{{ word.english }}</span>
+        {% if word.review %}<span class="tag blue">복습</span>{% endif %}
         {% if word.pronunciation %}<span class="word-pron">{{ word.pronunciation }}</span>{% endif %}
       </div>
       <div class="word-body">

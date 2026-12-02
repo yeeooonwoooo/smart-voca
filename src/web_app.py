@@ -477,6 +477,13 @@ def create_app(
             view = current().today_view(today())
         return render_template("today.html", active="today", view=view, error=request.args.get("error", ""))
 
+    @app.get("/study/cards")
+    def cards_page():
+        # 카드 모드 (VOCA-FR-012): 오늘의 단어(복습 포함)를 한 장씩 본다. 오늘의 단어를 처음 정하는 것도 여기서 될 수 있다
+        with lock:
+            view = current().today_view(today())
+        return render_template("cards.html", active="today", view=view)
+
     @app.post("/today/study-done")
     def study_done():
         with lock:
