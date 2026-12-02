@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ '주간 시험' if kind == 'weekly' else '일일 시험' }}{% endblock %}
+{% block title %}{{ kind_label }}{% endblock %}
 {% block body_class %}focus{% endblock %}
 {# 시험 중에는 메뉴를 숨기고 진행 막대와 그만두기만 둔다 (집중 모드) #}
 {% block header %}
@@ -19,6 +19,8 @@
 {% block scripts %}
 <script>
   const QUIZ_KIND = "{{ kind }}";
+  // 직접 설정 시험의 문제 수 기본값과 범위 (서버 설정)
+  const QUIZ_DEFAULTS = {{ defaults | tojson }};
 </script>
 <script src="{{ url_for('static', filename='js/quiz.js') }}"></script>
 {% endblock %}

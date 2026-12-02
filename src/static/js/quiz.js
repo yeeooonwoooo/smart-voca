@@ -1,6 +1,7 @@
 // 2026-11-13 - 스마트보카 - 일일·주간 시험 화면 (집중 모드, 문항 표시, 답 제출, 정답·오답 반응, 결과 요약)
 // 2026-11-26 - 정답이면 폭죽, 시험으로 오늘 할 일을 다 끝내면 축하 문구
 // 2026-11-26 - 시작 전에 유형 고르기(랜덤 + 4가지), 결과 화면에서 다시 보기
+// 2026-12-02 - 직접 설정 시험(문제 수·방향·형식), 4지선다·한→영 OX 문항 (VOCA-FR-021, 023, 024)
 // 파일 위치: src/static/js/quiz.js
 
 const quizTitle = document.getElementById("quiz-title");
@@ -15,6 +16,11 @@ let currentQuestion = null;
 let goNext = null; // 답한 뒤 Enter로 다음 문항에 넘어가기 위한 동작
 let pickingMode = false; // 유형 고르기 화면이 떠 있는지 (숫자 키 1~5로 고르기)
 let lastMode = "mixed";
+let lastCustom = null; // 직접 설정 시험에서 마지막으로 고른 값 (다시 보기에 그대로 채운다)
+const OX_TYPES = ["ox", "ox_ko2en"];
+const CHOICE_TYPES = ["choice_en2ko", "choice_ko2en"];
+// 영어가 문제로 보이는 유형 (영어 글꼴로 보여 준다)
+const ENGLISH_PROMPT_TYPES = ["en2ko", "ox", "blank", "choice_en2ko"];
 
 // 시험 시작 전에 고르는 5가지 형식. mode 값은 서버(quiz.py의 QUIZ_MODES)와 같다.
 const QUIZ_MODES = [
@@ -30,8 +36,24 @@ const TYPE_GUIDE = {
   ko2en: "뜻에 맞는 영어 단어를 쓰세요.",
   en2ko: "영어 단어의 뜻을 쓰세요.",
   ox: "",
+  ox_ko2en: "",
   blank: "빈칸에 들어갈 단어를 쓰세요.",
+  choice_en2ko: "알맞은 뜻을 고르세요.",
+  choice_ko2en: "알맞은 영어 단어를 고르세요.",
 };
+
+// 직접 설정 시험에서 고를 수 있는 방향과 형식. 값은 서버(quiz.py의 DIRECTION_LABELS, FORMAT_LABELS)와 같다.
+const DIRECTIONS = [
+  { value: "en2ko", name: "영→한" },
+  { value: "ko2en", name: "한→영" },
+  { value: "mixed", name: "섞기" },
+];
+const FORMATS = [
+  { value: "short", name: "단답", desc: "직접 써서 답하기" },
+  { value: "choice", name: "4지선다", desc: "보기 4개 중 고르기" },
+  { value: "ox", name: "OX", desc: "짝이 맞는지 고르기" },
+  { value: "blank", name: "빈칸", desc: "예문 빈칸 채우기" },
+];
 
 function setProgress(done, total) {
   const percent = total ? Math.round((done / total) * 100) : 0;
@@ -54,24 +76,43 @@ function renderQuestion(question) {
   const promptClass = {
     en2ko: "question en-text",
     ox: "question en-text",
+    choice_en2ko: "question en-text",
     blank: "question sentence",
   }[question.qtype] || "question";
   const prompt = makeElement("div", question.prompt, promptClass);
-  if (question.qtype !== "ko2en") prompt.lang = "en";
+  if (ENGLISH_PROMPT_TYPES.includes(question.qtype)) prompt.lang = "en";
   quizBody.append(prompt);
 
   if (question.hint) {
-    // OX는 판단할 뜻을, 빈칸은 단어 뜻을 보여 준다. OX의 뜻은 힌트가 아니라 문제의 일부라서 문구를 나눈다.
-    const hintLabel = question.qtype === "ox" ? "이 뜻이 맞나요?" : "힌트:";
+    // OX는 판단할 짝을, 빈칸은 단어 뜻을 보여 준다. OX의 짝은 힌트가 아니라 문제의 일부라서 문구를 나눈다.
+    const hintLabel = { ox: "이 뜻이 맞나요?", ox_ko2en: "이 영어 단어가 맞나요?" }[question.qtype] || "힌트:";
     const hint = makeElement("div", `${hintLabel} `, "hint");
-    hint.append(makeElement("b", question.hint));
+    const shown = makeElement("b", question.hint);
+    if (question.qtype === "ox_ko2en") shown.lang = "en";
+    hint.append(shown);
     quizBody.append(hint);
   } else if (TYPE_GUIDE[question.qtype]) {
     quizBody.append(makeElement("div", TYPE_GUIDE[question.qtype], "hint"));
   }
 
   const actions = makeElement("div", "", "actions-area");
-  if (question.qtype === "ox") {
+  if (CHOICE_TYPES.includes(question.qtype)) {
+    // 4지선다: 보기 버튼. 숫자 키 1~4로도 고른다
+    const list = makeElement("div", "", "choice-list");
+    question.choices.forEach((choice, index) => {
+      const button = makeElement("button", "", "answer choice");
+      button.type = "button";
+      button.dataset.choice = choice;
+      button.append(makeElement("span", String(index + 1), "choice-key"), makeElement("span", choice));
+      if (question.qtype === "choice_ko2en") button.lang = "en";
+      button.addEventListener("click", () => {
+        button.classList.add("picked");
+        submitAnswer(choice);
+      });
+      list.append(button);
+    });
+    actions.append(list, makeElement("p", "키보드 숫자 1~4로도 고를 수 있어요", "key"));
+  } else if (OX_TYPES.includes(question.qtype)) {
     const row = makeElement("div", "", "choice-row");
     for (const choice of question.choices) {
       const button = makeElement("button", choice, "answer");
@@ -181,12 +222,20 @@ function renderModePicker() {
 // 입력칸에서 Enter를 누르면 답을 내고, 답한 뒤에 누르면 다음 문항으로 넘어간다. OX 문항은 O/X 키로도 답한다.
 document.addEventListener("keydown", (event) => {
   if (event.isComposing) return;
-  if (pickingMode && /^[1-5]$/.test(event.key)) {
+  if (pickingMode && QUIZ_KIND !== "custom" && /^[1-5]$/.test(event.key)) {
     startQuiz(QUIZ_MODES[Number(event.key) - 1].mode);
     return;
   }
+  if (currentQuestion && CHOICE_TYPES.includes(currentQuestion.qtype) && !goNext && /^[1-4]$/.test(event.key)) {
+    const button = quizBody.querySelectorAll("button.choice")[Number(event.key) - 1];
+    if (button && !button.disabled) {
+      button.classList.add("picked");
+      submitAnswer(button.dataset.choice);
+    }
+    return;
+  }
   const letter = event.key.toUpperCase();
-  if (currentQuestion && currentQuestion.qtype === "ox" && !goNext && (letter === "O" || letter === "X")) {
+  if (currentQuestion && OX_TYPES.includes(currentQuestion.qtype) && !goNext && (letter === "O" || letter === "X")) {
     const button = quizBody.querySelector(`button[data-choice="${letter}"]`);
     if (button && !button.disabled) {
       button.classList.add("picked");
@@ -247,7 +296,7 @@ function renderSummary(summary) {
   retake.append(makeElement("p", "다시 보시겠습니까?"));
   const again = makeElement("button", "다시 보기", "primary");
   again.type = "button";
-  again.addEventListener("click", renderModePicker);
+  again.addEventListener("click", renderStart);
   retake.append(again);
   head.append(retake);
   quizBody.append(head);
@@ -304,16 +353,16 @@ function showError(message) {
   quizBody.append(actions);
 }
 
-// 고른 형식으로 시험을 시작한다.
-async function startQuiz(mode) {
+// 고른 형식으로 시험을 시작한다. 직접 설정 시험은 options에 문제 수·방향·형식이 들어 있다.
+async function startQuiz(mode, options = {}) {
   if (!pickingMode) return;
   pickingMode = false;
   lastMode = mode;
-  quizBody.querySelectorAll("button").forEach((button) => (button.disabled = true));
+  quizBody.querySelectorAll("button, input").forEach((control) => (control.disabled = true));
   try {
     const started = await api((init) => fetch("/api/quiz/start", init), {
       method: "POST",
-      body: { kind: QUIZ_KIND, mode },
+      body: { kind: QUIZ_KIND, mode, ...options },
     });
     quizSession = started.session;
     quizProgress.hidden = false;
@@ -325,5 +374,79 @@ async function startQuiz(mode) {
   }
 }
 
-// 화면이 열리면 먼저 유형을 고른다.
-renderModePicker();
+// 직접 설정 시험의 시작 화면: 문제 수, 방향, 형식(여러 개)을 고른다 (VOCA-FR-021, 023, 024)
+function renderCustomPicker() {
+  goNext = null;
+  currentQuestion = null;
+  pickingMode = true;
+  quizPanel.classList.remove("is-right", "is-wrong");
+  quizProgress.hidden = true;
+  quizCount.hidden = true;
+  quizQuit.textContent = "홈으로";
+  quizTitle.textContent = "어떻게 볼까요?";
+  const saved = lastCustom || { size: QUIZ_DEFAULTS.size, direction: "mixed", formats: ["short", "choice"] };
+  quizBody.replaceChildren(
+    makeElement("p", "단어장 전체에서 안 본 단어, 오래된 단어, 자주 틀린 단어가 더 자주 나와요.", "hint"),
+  );
+
+  const form = makeElement("form", "", "custom-form");
+  const sizeField = makeElement("div", "", "field");
+  const sizeLabel = makeElement("label", `문제 수 (${QUIZ_DEFAULTS.min}~${QUIZ_DEFAULTS.max})`);
+  sizeLabel.htmlFor = "custom-size";
+  const size = document.createElement("input");
+  Object.assign(size, { type: "number", id: "custom-size", min: QUIZ_DEFAULTS.min, max: QUIZ_DEFAULTS.max, value: saved.size });
+  sizeField.append(sizeLabel, size);
+
+  const directionSet = makeElement("fieldset", "", "field");
+  directionSet.append(makeElement("legend", "방향"));
+  const directionRow = makeElement("div", "", "pick-row");
+  for (const item of DIRECTIONS) {
+    const label = makeElement("label", "", "pick");
+    const input = Object.assign(document.createElement("input"), { type: "radio", name: "direction", value: item.value });
+    input.checked = item.value === saved.direction;
+    label.append(input, makeElement("span", item.name));
+    directionRow.append(label);
+  }
+  directionSet.append(directionRow);
+
+  const formatSet = makeElement("fieldset", "", "field");
+  formatSet.append(makeElement("legend", "형식 (하나 이상)"));
+  const formatRow = makeElement("div", "", "pick-row");
+  for (const item of FORMATS) {
+    const label = makeElement("label", "", "pick");
+    const input = Object.assign(document.createElement("input"), { type: "checkbox", name: "format", value: item.value });
+    input.checked = saved.formats.includes(item.value);
+    label.append(input, makeElement("span", item.name), makeElement("small", item.desc));
+    formatRow.append(label);
+  }
+  formatSet.append(formatRow);
+
+  const error = makeElement("p", "", "error");
+  error.hidden = true;
+  const start = makeElement("button", "시작하기", "primary big");
+  start.type = "submit";
+  form.append(sizeField, directionSet, formatSet, error, start);
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const formats = [...form.querySelectorAll("input[name=format]:checked")].map((input) => input.value);
+    const direction = form.querySelector("input[name=direction]:checked")?.value;
+    const count = Number(size.value);
+    if (!formats.length || !direction || !(count >= QUIZ_DEFAULTS.min && count <= QUIZ_DEFAULTS.max)) {
+      error.textContent = `문제 수(${QUIZ_DEFAULTS.min}~${QUIZ_DEFAULTS.max})와 형식을 하나 이상 골라 주세요.`;
+      error.hidden = false;
+      return;
+    }
+    lastCustom = { size: count, direction, formats };
+    startQuiz("custom", lastCustom);
+  });
+  quizBody.append(form);
+  setTimeout(() => size.focus(), 0);
+}
+
+function renderStart() {
+  if (QUIZ_KIND === "custom") renderCustomPicker();
+  else renderModePicker();
+}
+
+// 화면이 열리면 먼저 형식을 고른다.
+renderStart();
