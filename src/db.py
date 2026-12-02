@@ -5,6 +5,7 @@
 #
 # 테이블 정의는 docs/설계_261202_데이터 설계 v2.0.md §3과 같다.
 # 앱이 시작될 때 Database.init()이 CREATE TABLE IF NOT EXISTS로 테이블을 만들어서, 빈 DB에서도 시작할 수 있다.
+# 2026-12-02 v2 - study_log에 english를 두고 word_id는 단어 삭제 시 NULL로 (단어를 지워도 암기 이력은 남게, VOCA-FR-002)
 
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -65,7 +66,8 @@ CREATE TABLE IF NOT EXISTS study_day_words (
 CREATE TABLE IF NOT EXISTS study_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    word_id INTEGER NOT NULL REFERENCES words(id) ON DELETE CASCADE,
+    word_id INTEGER REFERENCES words(id) ON DELETE SET NULL,
+    english TEXT NOT NULL,
     day TEXT NOT NULL,
     day_number INTEGER NOT NULL,
     action TEXT NOT NULL CHECK (action IN ('study', 'known', 'unknown')),
@@ -128,10 +130,13 @@ class Database:
         self.path = Path(path)
 
     def init(self) -> None:
-        """폴더와 테이블을 만든다. 이미 있으면 그대로 둔다 (VOCA-NFR-003)."""
+        """폴더와 테이블을 만든다. 이미 있으면 그대로 두고, 예전 버전 스키마면 고친다 (VOCA-NFR-003)."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as conn:
             conn.execute("PRAGMA journal_mode=WAL")
+            version = conn.execute("PRAGMA user_version").fetchone()[0]
+            if version == 1:
+                _migrate_v1_to_v2(conn)
             conn.executescript(SCHEMA)
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
@@ -155,3 +160,19 @@ class Database:
         with self.connect() as conn:
             rows = conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").fetchall()
         return sorted(row["name"] for row in rows)
+
+
+def _migrate_v1_to_v2(conn: sqlite3.Connection) -> None:
+    """v1 study_log(word_id NOT NULL, english 없음)를 v2 모양으로 옮긴다. 기존 행은 그대로 보존한다."""
+    columns = [row[1] for row in conn.execute("PRAGMA table_info(study_log)")]
+    if "english" in columns:
+        return
+    conn.execute("ALTER TABLE study_log RENAME TO study_log_v1")
+    conn.execute(SCHEMA.split("CREATE TABLE IF NOT EXISTS study_log", 1)[1].split(";", 1)[0].join(
+        ["CREATE TABLE study_log", ""]))
+    conn.execute(
+        "INSERT INTO study_log (id, user_id, word_id, english, day, day_number, action, created_at)"
+        " SELECT l.id, l.user_id, l.word_id, COALESCE(w.english, ''), l.day, l.day_number, l.action, l.created_at"
+        " FROM study_log_v1 l LEFT JOIN words w ON w.id = l.word_id"
+    )
+    conn.execute("DROP TABLE study_log_v1")

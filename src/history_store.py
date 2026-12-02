@@ -38,8 +38,7 @@ def read_history(db: Database, user_id: int) -> list[dict]:
     records: list[tuple[str, dict]] = []
     with db.connect() as conn:
         for row in conn.execute(
-            "SELECT l.day, w.english, l.created_at, l.id FROM study_log l JOIN words w ON w.id = l.word_id"
-            " WHERE l.user_id = ? AND l.action = ? ORDER BY l.id",
+            "SELECT day, english, created_at FROM study_log WHERE user_id = ? AND action = ? ORDER BY id",
             (user_id, ACTION_STUDY),
         ):
             records.append((row["created_at"], {"event": EVENT_STUDY, "date": row["day"], "word": row["english"]}))
@@ -80,13 +79,15 @@ def filter_period(records: list[dict], start: date, end: date) -> list[dict]:
 def _log(db: Database, user_id: int, day: date, day_number: int, word_keys: list[str], action: str) -> None:
     created = now_text()
     with db.connect() as conn:
-        ids = {
-            row["english_key"]: row["id"]
+        found = {
+            row["english_key"]: (row["id"], row["english"])
             for row in conn.execute(
-                f"SELECT id, english_key FROM words WHERE english_key IN ({','.join('?' * len(word_keys))})", word_keys
+                f"SELECT id, english_key, english FROM words WHERE english_key IN ({','.join('?' * len(word_keys))})",
+                word_keys,
             )
         } if word_keys else {}
         conn.executemany(
-            "INSERT INTO study_log (user_id, word_id, day, day_number, action, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-            [(user_id, ids[key], day.isoformat(), day_number, action, created) for key in word_keys if key in ids],
+            "INSERT INTO study_log (user_id, word_id, english, day, day_number, action, created_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [(user_id, *found[key], day.isoformat(), day_number, action, created) for key in word_keys if key in found],
         )
