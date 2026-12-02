@@ -24,7 +24,7 @@ from typing import Callable
 import config
 
 from flask import Flask, abort, flash, g, jsonify, redirect, render_template, request, send_file, session, url_for
-from werkzeug.exceptions import HTTPException
+from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
 
 from daily import DAILY_SIZE
 from report import ReportError
@@ -32,7 +32,10 @@ from web_service import ServiceError, VocaService, type_accuracy, week_range
 from config import BUNDLED_BOOK_PATH
 from db import Database
 from user_store import ROLE_ADMIN, ROLE_USER, UserError, UserStore, load_secret_key
-from word_store import REVIEW_STATUSES, WordFileError, list_words, save_word, seed_words
+from word_store import (
+    REVIEW_STATUSES, STATUS_REVIEWED, UPLOAD_MAX_BYTES, WordFileError, delete_word, import_words, list_words,
+    parse_upload_csv, save_word, seed_words,
+)
 
 WORDS_PER_PAGE = 50
 # 로그인 없이 열 수 있는 화면
@@ -94,7 +97,8 @@ def create_app(
         seed_words(db, Path(book_path) if book_path else BUNDLED_BOOK_PATH)
     users = UserStore(db, data / "reports")
     app.secret_key = load_secret_key(data / ".secret_key") if not single_user else "single-user-mode"
-    app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
+    # 업로드는 20MB까지 (서버 규칙, VOCA-FR-003 CSV 일괄 등록)
+    app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", MAX_CONTENT_LENGTH=UPLOAD_MAX_BYTES)
 
     @app.url_defaults
     def add_static_version(endpoint: str, values: dict) -> None:
@@ -325,6 +329,30 @@ def create_app(
         flash(f"{username} 계정과 학습 기록을 지웠어요.")
         return redirect(url_for("admin_users_page"))
 
+    # --- 단어장 찾아보기 (모든 사용자, VOCA-FR-002 조회, VOCA-FR-004 검색) ---
+
+    def search_words(words: list, query: str) -> list:
+        # 영단어(대소문자 무시) 또는 뜻에 찾는 말이 들어 있으면 고른다
+        needle = query.casefold()
+        return [word for word in words if needle in word.english.casefold() or needle in word.meaning_text.casefold()]
+
+    def paginate(items: list, page: int) -> tuple[list, int, int]:
+        pages = max(math.ceil(len(items) / WORDS_PER_PAGE), 1)
+        page = min(max(page, 1), pages)
+        return items[(page - 1) * WORDS_PER_PAGE : page * WORDS_PER_PAGE], page, pages
+
+    @app.get("/words")
+    def words_page():
+        # 일반 사용자는 출제 대상(검토 완료) 단어만 본다. 고치기·지우기는 관리자 화면에서만 (작업계획 D-1)
+        query = request.args.get("q", "").strip()
+        words = [word for word in list_words(db) if word.review_status == STATUS_REVIEWED]
+        found = search_words(words, query) if query else words
+        shown, page, pages = paginate(found, request.args.get("page", type=int) or 1)
+        return render_template(
+            "words.html", active="words", words=shown, total=len(found), all_count=len(words),
+            query=query, page=page, pages=pages,
+        )
+
     # --- 관리: 단어장 ---
 
     @app.get("/admin/words")
@@ -332,20 +360,71 @@ def create_app(
     def admin_words_page():
         query = request.args.get("q", "").strip()
         status = request.args.get("status", "")
-        page = max(request.args.get("page", type=int) or 1, 1)
         words = list_words(db)
         counts = {name: sum(1 for word in words if word.review_status == name) for name in REVIEW_STATUSES}
         if query:
-            needle = query.casefold()
-            words = [word for word in words if needle in word.english.casefold() or needle in word.meaning_text]
+            words = search_words(words, query)
         if status in REVIEW_STATUSES:
             words = [word for word in words if word.review_status == status]
-        pages = max(math.ceil(len(words) / WORDS_PER_PAGE), 1)
-        page = min(page, pages)
-        shown = words[(page - 1) * WORDS_PER_PAGE : page * WORDS_PER_PAGE]
+        shown, page, pages = paginate(words, request.args.get("page", type=int) or 1)
         return render_template(
             "admin_words.html", active="admin_words", words=shown, total=len(words), counts=counts,
             query=query, status=status, page=page, pages=pages, statuses=REVIEW_STATUSES,
+        )
+
+    @app.post("/admin/words/delete")
+    @admin_required
+    def admin_word_delete():
+        english = request.form.get("english", "")
+        if request.form.get("confirm", "").strip().casefold() != english.casefold():
+            flash("지우려면 확인 칸에 영단어를 그대로 입력해 주세요.", "error")
+            return redirect(url_for("admin_word_edit_page", english=english))
+        with lock:
+            try:
+                delete_word(db, english)
+            except WordFileError as error:
+                flash(str(error), "error")
+                return redirect(url_for("admin_words_page"))
+        flash(f"'{english}'을(를) 단어장에서 지웠어요. 지난 시험·암기 기록은 그대로 남아요.")
+        return redirect(url_for("admin_words_page"))
+
+    @app.get("/admin/words/import")
+    @admin_required
+    def admin_words_import_page():
+        return render_template(
+            "admin_words_import.html", active="admin_words", statuses=REVIEW_STATUSES, status=STATUS_REVIEWED,
+        )
+
+    @app.post("/admin/words/import")
+    @admin_required
+    def admin_words_import():
+        # CSV 일괄 등록 (VOCA-FR-003). 중복 규칙: 이미 있는 영단어(대소문자 무시)는 건너뛰고 기존 뜻을 바꾸지 않는다
+        upload = request.files.get("file")
+        status = request.form.get("review_status", STATUS_REVIEWED)
+        error = None
+        if upload is None or not upload.filename:
+            error = "CSV 파일을 골라 주세요."
+        else:
+            data = upload.read()
+            upload.close()  # 큰 파일은 임시 파일에 담겨 오므로 다 읽은 뒤 바로 닫는다
+            try:
+                words, in_file_duplicates = parse_upload_csv(data, status)
+            except WordFileError as problem:
+                error = str(problem)
+        if error:
+            return (
+                render_template(
+                    "admin_words_import.html", active="admin_words", statuses=REVIEW_STATUSES, status=status,
+                    error=error,
+                ),
+                400,
+            )
+        with lock:
+            added, skipped = import_words(db, words)
+        return render_template(
+            "admin_words_import.html", active="admin_words", statuses=REVIEW_STATUSES, status=status,
+            result={"read": len(words) + in_file_duplicates, "added": added, "skipped": skipped,
+                    "in_file": in_file_duplicates, "filename": upload.filename},
         )
 
     @app.get("/admin/words/edit")
@@ -513,6 +592,13 @@ def create_app(
         if request.path.startswith("/api/"):
             return jsonify({"error": str(error)}), 500
         return render_template("error.html", active="", title="단어장 오류", message=str(error)), 500
+
+    @app.errorhandler(RequestEntityTooLarge)
+    def handle_too_large(error):
+        message = "파일이 20MB보다 커서 올릴 수 없어요."
+        if request.path.startswith("/api/"):
+            return jsonify({"error": message}), 413
+        return render_template("error.html", active="", title="파일이 너무 커요", message=message), 413
 
     @app.errorhandler(403)
     def handle_forbidden(error):

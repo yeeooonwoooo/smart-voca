@@ -23,4 +23,16 @@
   </div>
   <div class="actions"><button type="submit" class="primary">저장</button><a class="button ghost" href="/admin/words">취소</a></div>
 </form>
+
+{% if word %}
+{# 2026-12-02 - 단어 지우기 (VOCA-FR-002). 실수로 지우지 않도록 영단어를 한 번 더 입력받는다 #}
+<form method="post" action="/admin/words/delete" class="card-form" style="max-width:640px;margin-top:24px">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="english" value="{{ word.english }}">
+  <h2 style="font-size:16px;margin:0 0 8px">단어 지우기</h2>
+  <p class="message" style="font-size:14px">단어장과 앞으로의 출제에서 빠져요. 지난 시험·암기 기록에는 표제어가 그대로 남아요.</p>
+  <div class="field"><label for="confirm">확인을 위해 <b lang="en">{{ word.english }}</b>를 입력해 주세요</label><input id="confirm" name="confirm" autocomplete="off" lang="en"></div>
+  <div class="actions"><button type="submit" class="danger">지우기</button></div>
+</form>
+{% endif %}
 {% endblock %}

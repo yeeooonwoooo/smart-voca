@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}단어장{% endblock %}
+{% block content %}
+{# 2026-12-02 - 모든 사용자용 단어장 찾아보기 (조회·검색 전용, VOCA-FR-002·004). 고치기는 관리자 단어장 관리에서 #}
+<div class="doc-icon" aria-hidden="true"><svg><use href="#i-book"/></svg></div>
+<h1 class="doc-title">단어장</h1>
+<p class="message">오늘의 단어와 시험에 나오는 단어 {{ all_count }}개예요. 영어나 뜻으로 찾을 수 있어요.</p>
+
+<form class="toolbar-row" method="get" action="/words">
+  <input type="search" name="q" value="{{ query }}" placeholder="영어나 뜻으로 찾기" aria-label="단어 찾기" autofocus>
+  <button type="submit">찾기</button>
+  {% if query %}<a class="button ghost" href="/words">전체 보기</a>{% endif %}
+  {% if g.user and g.user.role == 'admin' %}<span style="flex:1"></span><a class="button ghost" href="/admin/words">단어장 관리</a>{% endif %}
+</form>
+
+<p class="message" style="font-size:14px;margin-bottom:6px">{{ total }}개{% if query %} 찾음{% endif %}</p>
+<div class="table-wrap">
+<table class="wide">
+  <tr><th>영어</th><th>뜻</th><th>발음</th><th>예문</th></tr>
+  {% for word in words %}
+  <tr>
+    <td class="en" lang="en">{{ word.english }}</td>
+    <td>{{ word.meaning_text }}</td>
+    <td class="message" style="font-family:var(--font-ipa);font-size:13px">{{ word.pronunciation or '-' }}</td>
+    <td class="message" lang="en" style="font-size:14px">{{ word.example or '-' }}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="4" class="message">찾는 단어가 없어요.</td></tr>
+  {% endfor %}
+</table>
+</div>
+{% if pages > 1 %}
+<nav class="pager" aria-label="쪽 이동">
+  {% if page > 1 %}<a class="button ghost" href="/words?q={{ query | urlencode }}&page={{ page - 1 }}">‹ 이전</a>{% endif %}
+  <span>{{ page }} / {{ pages }}</span>
+  {% if page < pages %}<a class="button ghost" href="/words?q={{ query | urlencode }}&page={{ page + 1 }}">다음 ›</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

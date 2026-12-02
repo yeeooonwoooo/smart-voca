@@ -6,6 +6,7 @@
 # 파일 위치: tests/test_auth.py
 # 실행 방법: 프로젝트 루트에서 `python -m unittest discover -s tests -v`
 
+import io
 import re
 import tempfile
 import unittest
@@ -242,6 +243,67 @@ class AuthTest(unittest.TestCase):
         self.assertEqual(dup.status_code, 400)
         listing = self.client.get("/admin/words?q=brandnew").get_data(as_text=True)
         self.assertIn("brandnew", listing)
+
+
+    # --- 단어 등록·삭제·찾아보기 (3단계, VOCA-FR-001~004) ---
+
+    def test_admin_imports_csv_with_duplicate_rule(self) -> None:
+        self.setup_admin()
+        data = "영단어,뜻\nword000,다른 뜻\nnewone,새 단어\nnewtwo,둘째\nNEWONE,겹침\n".encode("utf-8")
+        response = self.client.post(
+            "/admin/words/import",
+            data={"csrf_token": self.token(), "review_status": "검토 완료", "file": (io.BytesIO(data), "words.csv")},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        self.assertIn("새로 넣은 단어 <b>2개</b>", page)
+        self.assertIn("건너뛴 단어 <b>1개</b>", page)
+        words = {word.english: word for word in list_words(self.db)}
+        self.assertEqual(len(words), 122)
+        self.assertEqual(words["word000"].meanings, ["뜻000", "대체000"])  # 기존 뜻은 그대로
+
+    def test_import_error_adds_nothing(self) -> None:
+        self.setup_admin()
+        data = "영단어,뜻\nnewone,새 단어\nbad,\n".encode("utf-8")
+        response = self.client.post(
+            "/admin/words/import",
+            data={"csrf_token": self.token(), "file": (io.BytesIO(data), "bad.csv")},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("3번째 줄", response.get_data(as_text=True))
+        self.assertEqual(len(list_words(self.db)), 120)
+
+    def test_upload_over_20mb_is_refused(self) -> None:
+        self.setup_admin()
+        big = b"a,b\n" * (5 * 1024 * 1024 + 1)
+        response = self.client.post(
+            "/admin/words/import",
+            data={"csrf_token": self.token(), "file": (io.BytesIO(big), "big.csv")},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(response.status_code, 413)
+
+    def test_admin_deletes_word_with_confirmation(self) -> None:
+        self.setup_admin()
+        self.client.post("/admin/words/delete", data={"csrf_token": self.token(), "english": "word005", "confirm": "x"})
+        self.assertIn("word005", {word.english for word in list_words(self.db)})
+        self.client.post("/admin/words/delete", data={"csrf_token": self.token(), "english": "word005", "confirm": "word005"})
+        self.assertNotIn("word005", {word.english for word in list_words(self.db)})
+
+    def test_student_can_search_words_but_not_edit(self) -> None:
+        self.setup_admin()
+        student = self.app.test_client()
+        self.signup(student, "student1")
+        by_english = student.get("/words?q=WORD011").get_data(as_text=True)
+        self.assertIn("word011", by_english)
+        self.assertIn("1개 찾음", by_english)
+        by_meaning = student.get("/words?q=대체012").get_data(as_text=True)
+        self.assertIn("word012", by_meaning)
+        token = self.token(student)
+        self.assertEqual(student.post("/admin/words/delete", data={"csrf_token": token, "english": "word001", "confirm": "word001"}).status_code, 403)
+        self.assertEqual(student.post("/admin/words/import", data={"csrf_token": token}).status_code, 403)
 
 
 if __name__ == "__main__":

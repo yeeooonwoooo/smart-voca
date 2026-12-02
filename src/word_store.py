@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import csv
+import io
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -20,6 +21,10 @@ STATUS_UNREVIEWED = "미검토"
 STATUS_REVIEWED = "검토 완료"
 STATUS_NEEDS_FIX = "수정 필요"
 REVIEW_STATUSES = (STATUS_UNREVIEWED, STATUS_REVIEWED, STATUS_NEEDS_FIX)
+# CSV 일괄 등록 (VOCA-FR-003): 첫 줄이 이 이름들이면 머리글로 보고, 아니면 1열=영단어, 2열=뜻으로 읽는다
+ENGLISH_HEADERS = {"english", "영단어", "단어", "word"}
+MEANING_HEADERS = {"meanings", "meaning", "뜻", "의미"}
+UPLOAD_MAX_BYTES = 20 * 1024 * 1024  # 서버 업로드 한도 20MB
 
 
 class WordFileError(ValueError):
@@ -96,6 +101,62 @@ def load_word_csv(path: Path | str) -> list[Word]:
             )
         )
     return words
+
+
+def parse_upload_csv(data: bytes, review_status: str = STATUS_REVIEWED) -> tuple[list[Word], int]:
+    """올린 CSV를 읽어 (단어 목록, 파일 안에서 겹쳐 뺀 수)를 돌려준다 (VOCA-FR-003).
+
+    - 인코딩: UTF-8(BOM 있어도 됨)을 먼저, 안 되면 CP949(엑셀 한국어 저장)를 시도한다.
+    - 형식: 머리글 `영단어,뜻`(또는 english,meanings) 또는 머리글 없이 1열 영단어, 2열 뜻. 추가 열은 무시한다.
+    - 뜻은 '/'로 여러 개를 적을 수 있다. 쉼표가 든 뜻은 따옴표로 묶여 있으면 한 뜻으로 본다.
+    - 영단어나 뜻이 빈 줄이 하나라도 있으면 줄 번호를 담아 거절한다 (전부 넣거나 하나도 안 넣는다).
+    - 파일 안에서 같은 단어가 다시 나오면 처음 것만 쓴다.
+    """
+    if review_status not in REVIEW_STATUSES:
+        raise WordFileError(f"검토 상태는 {', '.join(REVIEW_STATUSES)} 중 하나여야 합니다.")
+    if len(data) > UPLOAD_MAX_BYTES:
+        raise WordFileError("파일이 20MB보다 큽니다.")
+    for encoding in (CSV_ENCODING, "cp949"):
+        try:
+            text = data.decode(encoding)
+            break
+        except UnicodeDecodeError:
+            continue
+    else:
+        raise WordFileError("파일 인코딩을 읽을 수 없습니다. UTF-8로 저장해 주세요.")
+    rows = list(csv.reader(io.StringIO(text)))
+    if not rows:
+        raise WordFileError("파일이 비어 있습니다.")
+
+    english_col, meaning_col, start = 0, 1, 0
+    header = [cell.strip().lower() for cell in rows[0]]
+    if any(cell in ENGLISH_HEADERS for cell in header):
+        english_col = next(index for index, cell in enumerate(header) if cell in ENGLISH_HEADERS)
+        meaning_col = next((index for index, cell in enumerate(header) if cell in MEANING_HEADERS), None)
+        if meaning_col is None:
+            raise WordFileError("첫 줄에 뜻 열(뜻 또는 meanings)이 없습니다.")
+        start = 1
+
+    words: list[Word] = []
+    seen: set[str] = set()
+    duplicates = 0
+    for line_number, row in enumerate(rows[start:], start=start + 1):
+        if not any(cell.strip() for cell in row):
+            continue
+        english = _cell(row, english_col)
+        meanings = [part.strip() for part in _cell(row, meaning_col).split(MEANING_SEPARATOR) if part.strip()]
+        if not english:
+            raise WordFileError(f"{line_number}번째 줄: 영단어가 비어 있습니다.")
+        if not meanings:
+            raise WordFileError(f"{line_number}번째 줄: 뜻이 비어 있습니다. ({english})")
+        if english.casefold() in seen:
+            duplicates += 1
+            continue
+        seen.add(english.casefold())
+        words.append(Word(english=english, meanings=meanings, review_status=review_status, position=len(words)))
+    if not words:
+        raise WordFileError("등록할 단어가 없습니다.")
+    return words, duplicates
 
 
 def list_words(db: Database) -> list[Word]:
@@ -208,6 +269,18 @@ def save_word(db: Database, original_english: str | None, fields) -> Word:
                 (*values, position, now_text()),
             )
     return Word(english=english, meanings=meanings, pronunciation=pronunciation, example=example, review_status=status)
+
+
+def delete_word(db: Database, english: str) -> None:
+    """단어를 단어장에서 지운다 (관리자, VOCA-FR-002).
+
+    그날 단어 목록·출제 순환에서는 함께 빠지고, 암기 이력과 시험 문항 이력은 표제어를 남긴 채 보존된다
+    (study_log.word_id, quiz_items.word_id → NULL, 데이터 설계 v2.1).
+    """
+    with db.connect() as conn:
+        removed = conn.execute("DELETE FROM words WHERE english_key = ?", (english.casefold(),)).rowcount
+    if not removed:
+        raise WordFileError(f"단어장에 없는 단어입니다: {english}")
 
 
 def _row_to_word(row, position: int) -> Word:

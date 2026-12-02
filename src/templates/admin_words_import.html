@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}단어 일괄 등록{% endblock %}
+{% block content %}
+{# 2026-12-02 - CSV 일괄 등록 (VOCA-FR-003). 중복 규칙은 요구사항 명세서 §5와 같다 #}
+<p class="message"><a href="/admin/words">단어장</a> / 일괄 등록</p>
+<h1 class="doc-title" style="margin-top:12px">CSV로 단어 일괄 등록</h1>
+{% if error %}<div class="banner-error" role="alert">{{ error }}</div>{% endif %}
+{% if result %}
+<div class="callout blue" role="status"><svg aria-hidden="true"><use href="#i-info"/></svg><div class="grow">
+  <b>{{ result.filename }}</b>에서 {{ result.read }}개를 읽었어요.
+  새로 넣은 단어 <b>{{ result.added }}개</b>, 이미 있어서 건너뛴 단어 <b>{{ result.skipped }}개</b>{% if result.in_file %}, 파일 안에서 겹친 단어 {{ result.in_file }}개{% endif %}.
+  <a href="/admin/words">단어장 보기</a>
+</div></div>
+{% endif %}
+
+<div class="callout"><svg aria-hidden="true"><use href="#i-info"/></svg><div class="grow">
+  <b>파일 형식</b>: 첫 줄이 <code>영단어,뜻</code>(또는 <code>english,meanings</code>)인 CSV, 또는 머리글 없이 1열 영단어·2열 뜻. UTF-8로 저장해 주세요(엑셀 한국어 저장도 읽어요). 20MB까지.<br>
+  <b>중복 처리</b>: 단어장에 이미 있는 영단어(대소문자 무시)는 건너뛰고 기존 뜻을 바꾸지 않아요. 파일 안에서 같은 단어가 또 나오면 처음 것만 넣어요.<br>
+  <b>오류</b>: 영단어나 뜻이 빈 줄이 있으면 줄 번호를 알려 드리고 한 단어도 넣지 않아요.
+</div></div>
+
+<form method="post" action="/admin/words/import" enctype="multipart/form-data" class="card-form" style="max-width:640px">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="field"><label for="file">CSV 파일</label><input id="file" name="file" type="file" accept=".csv,text/csv" required></div>
+  <div class="field"><label for="review_status">넣을 단어의 검토 상태</label>
+    <select id="review_status" name="review_status">
+      {% for name in statuses %}<option value="{{ name }}" {{ 'selected' if status == name }}>{{ name }}</option>{% endfor %}
+    </select>
+    <span class="help">오늘의 단어와 시험에는 검토 완료 단어만 나와요.</span>
+  </div>
+  <div class="actions"><button type="submit" class="primary">올리기</button><a class="button ghost" href="/admin/words">취소</a></div>
+</form>
+{% endblock %}
