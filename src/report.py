@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 # 2026-10-28 - 스마트보카 - 기간별 학습 이력을 PDF 보고서로 만든다 (맑은 고딕, FR-11·NFR-04)
+# 2026-12-02 - 맑은 고딕이 없는 환경(학교 서버 Linux)에서는 reportlab 내장 한글 CID 글꼴로 만든다 (작업계획 D-3)
 # 파일 위치: src/report.py
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.cidfonts import UnicodeCIDFont
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
@@ -26,6 +28,9 @@ FONT_PATH = Path("C:/Windows/Fonts/malgun.ttf")
 FONT_BOLD_PATH = Path("C:/Windows/Fonts/malgunbd.ttf")
 FONT_NAME = "MalgunGothic"
 FONT_NAME_BOLD = "MalgunGothicBold"
+# 글꼴 파일이 필요 없는 reportlab 내장 한글 글꼴. PDF 뷰어가 가진 한글 글꼴로 그린다 (파일을 넣지 않으므로 라이선스 문제 없음)
+CID_FONT_NAME = "HYGothic-Medium"
+_table_font = FONT_NAME  # 표에 쓸 글꼴. _register_fonts가 실제로 쓸 글꼴로 바꾼다
 
 
 class ReportError(RuntimeError):
@@ -40,8 +45,8 @@ def build_report(
     meanings_by_word: dict[str, str],
 ) -> None:
     """기간 안의 이력(records)으로 PDF를 만든다. records는 이미 기간으로 거른 목록이어야 한다."""
-    _register_fonts()
-    styles = _make_styles()
+    body_font, bold_font = _register_fonts()
+    styles = _make_styles(body_font, bold_font)
 
     study_records = [record for record in records if record["event"] == EVENT_STUDY]
     quiz_records = [record for record in records if record["event"] == EVENT_QUIZ]
@@ -77,22 +82,33 @@ def build_report(
     document.build(story)
 
 
-def _register_fonts() -> None:
-    if not FONT_PATH.exists():
-        raise ReportError(f"맑은 고딕 글꼴을 찾을 수 없습니다: {FONT_PATH}")
-    if FONT_NAME not in pdfmetrics.getRegisteredFontNames():
-        pdfmetrics.registerFont(TTFont(FONT_NAME, str(FONT_PATH)))
-    if FONT_BOLD_PATH.exists() and FONT_NAME_BOLD not in pdfmetrics.getRegisteredFontNames():
-        pdfmetrics.registerFont(TTFont(FONT_NAME_BOLD, str(FONT_BOLD_PATH)))
+def _register_fonts() -> tuple[str, str]:
+    """쓸 글꼴 이름 (본문, 굵게)을 돌려준다. 맑은 고딕(Windows)이 있으면 넣어서 쓰고, 없으면 내장 한글 CID 글꼴."""
+    global _table_font
+    registered = pdfmetrics.getRegisteredFontNames()
+    if FONT_PATH.exists():
+        if FONT_NAME not in registered:
+            pdfmetrics.registerFont(TTFont(FONT_NAME, str(FONT_PATH)))
+        if FONT_BOLD_PATH.exists() and FONT_NAME_BOLD not in registered:
+            pdfmetrics.registerFont(TTFont(FONT_NAME_BOLD, str(FONT_BOLD_PATH)))
+        bold = FONT_NAME_BOLD if FONT_NAME_BOLD in pdfmetrics.getRegisteredFontNames() else FONT_NAME
+        _table_font = FONT_NAME
+        return FONT_NAME, bold
+    try:
+        if CID_FONT_NAME not in registered:
+            pdfmetrics.registerFont(UnicodeCIDFont(CID_FONT_NAME))
+    except Exception as error:  # reportlab 설치가 깨진 경우 등
+        raise ReportError(f"보고서 글꼴을 준비하지 못했습니다: {error}") from error
+    _table_font = CID_FONT_NAME
+    return CID_FONT_NAME, CID_FONT_NAME
 
 
-def _make_styles() -> dict[str, ParagraphStyle]:
+def _make_styles(body_font: str = FONT_NAME, bold_font: str = FONT_NAME_BOLD) -> dict[str, ParagraphStyle]:
     base = getSampleStyleSheet()["Normal"]
-    bold_font = FONT_NAME_BOLD if FONT_NAME_BOLD in pdfmetrics.getRegisteredFontNames() else FONT_NAME
     return {
         "title": ParagraphStyle("title", parent=base, fontName=bold_font, fontSize=18, leading=24),
         "heading": ParagraphStyle("heading", parent=base, fontName=bold_font, fontSize=12, leading=18, spaceAfter=2 * mm),
-        "body": ParagraphStyle("body", parent=base, fontName=FONT_NAME, fontSize=10, leading=14),
+        "body": ParagraphStyle("body", parent=base, fontName=body_font, fontSize=10, leading=14),
     }
 
 
@@ -101,7 +117,7 @@ def _table(rows: list[list[str]], col_widths: list[float] | None = None) -> Tabl
     table.setStyle(
         TableStyle(
             [
-                ("FONTNAME", (0, 0), (-1, -1), FONT_NAME),
+                ("FONTNAME", (0, 0), (-1, -1), _table_font),
                 ("FONTSIZE", (0, 0), (-1, -1), 9),
                 ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#E8EEF7")),
                 ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#9AA7B8")),
