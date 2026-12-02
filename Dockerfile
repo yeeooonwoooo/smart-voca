@@ -27,5 +27,6 @@ RUN groupadd --gid 10001 app \
 USER 10001:10001
 EXPOSE 8080
 
-# 진행 중인 시험을 메모리에 들고 있어서 워커는 1개, 동시 요청은 스레드로 처리한다 (ADR-15)
+# 워커는 1개, 동시 요청은 스레드로 처리한다. 진도를 읽고-고르고-쓰는 앱 잠금(web_app lock)이 한 프로세스 안에서만
+# 유효하기 때문이다. 진행 중인 시험은 DB에 있어서 재시작해도 이어진다 (ADR-15, 데이터 설계 v2.0)
 CMD ["gunicorn", "--chdir", "src", "--bind", "0.0.0.0:8080", "--workers", "1", "--threads", "4", "--access-logfile", "-", "web_app:create_app()"]

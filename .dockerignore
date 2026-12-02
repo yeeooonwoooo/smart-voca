@@ -16,6 +16,8 @@ CLAUDE.md
 .pytest_cache
 .env
 data/.secret_key
+data/voca.db
+data/voca.db-*
 data/users.json
 data/users
 data/progress.json
