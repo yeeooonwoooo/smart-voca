@@ -1,0 +1,3 @@
+* text=auto eol=lf
+# Windows 배치 파일은 CRLF 유지 (LF면 cmd에서 오동작할 수 있음)
+*.bat text eol=crlf
