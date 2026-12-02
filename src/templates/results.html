@@ -39,7 +39,7 @@
   {% for session in sessions %}
   <tr>
     <td class="num"><a href="/calendar/{{ session.date }}">{{ session.date }}</a></td>
-    <td class="nowrap"><span class="tag {{ {'daily': 'blue', 'weekly': 'purple'}.get(session.kind, 'green') }}">{{ session.kind_label }}</span></td>
+    <td class="nowrap"><span class="tag {{ 'blue' if session.kind == 'daily' else 'purple' }}">{{ session.kind_label }}</span></td>
     <td class="score">{{ session.correct }} / {{ session.total }}</td>
     <td>
       <div class="marks">

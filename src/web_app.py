@@ -28,7 +28,7 @@ from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
 
 from daily import DAILY_SIZE
 from report import ReportError
-from web_service import CUSTOM_SIZE_RANGE, KIND_LABELS, ServiceError, VocaService, type_accuracy, week_range
+from web_service import ServiceError, VocaService, type_accuracy, week_range
 from config import BUNDLED_BOOK_PATH
 from db import Database
 from user_store import ROLE_ADMIN, ROLE_USER, UserError, UserStore, load_secret_key
@@ -496,11 +496,9 @@ def create_app(
     @app.get("/quiz")
     def quiz_page():
         kind = request.args.get("kind", "daily")
-        if kind not in KIND_LABELS:
+        if kind not in ("daily", "weekly"):
             abort(404)
-        # 직접 설정 시험은 문제 수 기본값을 설정에서 가져온다 (VOCA-FR-021, VOCA-FR-062)
-        defaults = {"size": current().settings()["quiz_size"], "min": CUSTOM_SIZE_RANGE[0], "max": CUSTOM_SIZE_RANGE[1]}
-        return render_template("quiz.html", active="quiz", kind=kind, kind_label=KIND_LABELS[kind], defaults=defaults)
+        return render_template("quiz.html", active="quiz", kind=kind)
 
     @app.get("/calendar")
     def calendar_page():
@@ -582,21 +580,7 @@ def create_app(
         body = request.get_json(silent=True) or {}
         with lock:
             try:
-                size = body.get("size")
-                if size is not None:
-                    try:
-                        size = int(size)
-                    except (TypeError, ValueError):
-                        return jsonify({"error": "문제 수는 숫자로 입력해 주세요."}), 400
-                formats = body.get("formats") or []
-                if not isinstance(formats, list):
-                    formats = [formats]
-                return jsonify(
-                    current().start_quiz(
-                        body.get("kind", "daily"), today(), str(body.get("mode", "mixed")),
-                        size=size, direction=body.get("direction"), formats=[str(item) for item in formats],
-                    )
-                )
+                return jsonify(current().start_quiz(body.get("kind", "daily"), today(), str(body.get("mode", "mixed"))))
             except ServiceError as error:
                 return jsonify({"error": str(error)}), 400
 
