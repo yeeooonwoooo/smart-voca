@@ -56,15 +56,6 @@
         </div>
       </div>
       {% endfor %}
-      {% if is_admin %}
-      <div class="dd" data-dd>
-        <button type="button" class="top-link dd-toggle {{ 'active' if active in ['admin_users', 'admin_words'] else '' }}" aria-expanded="false" aria-haspopup="true">관리<svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
-        <div class="dd-panel" role="menu">
-          <a role="menuitem" href="/admin/users" class="dd-item"><span class="dd-icon"><svg aria-hidden="true"><use href="#i-users"/></svg></span><span><b>사용자 관리</b><small>계정, 역할, 학습 현황</small></span></a>
-          <a role="menuitem" href="/admin/words" class="dd-item"><span class="dd-icon"><svg aria-hidden="true"><use href="#i-book"/></svg></span><span><b>단어장 관리</b><small>단어 찾기, 고치기, 추가</small></span></a>
-        </div>
-      </div>
-      {% endif %}
     </nav>
     {% if g.user %}
     <div class="dd dd-right" data-dd>
@@ -73,8 +64,8 @@
         <div class="profile-who"><span class="avatar big">{{ display[:1] }}</span><span><b>{{ display }}</b><small>{{ g.user.username }}{{ ' · 관리자' if is_admin }}</small></span></div>
         <a role="menuitem" href="/account" class="dd-item compact"><span class="dd-icon"><svg aria-hidden="true"><use href="#i-user"/></svg></span><b>내 계정</b></a>
         {% if is_admin %}
-        <a role="menuitem" href="/admin/users" class="dd-item compact mobile-only"><span class="dd-icon"><svg aria-hidden="true"><use href="#i-users"/></svg></span><b>사용자 관리</b></a>
-        <a role="menuitem" href="/admin/words" class="dd-item compact mobile-only"><span class="dd-icon"><svg aria-hidden="true"><use href="#i-book"/></svg></span><b>단어장 관리</b></a>
+        {# 2026-12-02: 관리 메뉴는 관리 전용 레이아웃(base_admin.html)으로 분리했다. 여기서는 들어가는 입구 하나만 둔다 #}
+        <a role="menuitem" href="/admin" class="dd-item compact"><span class="dd-icon"><svg aria-hidden="true"><use href="#i-users"/></svg></span><b>관리 화면</b></a>
         {% endif %}
         <form method="post" action="/logout">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

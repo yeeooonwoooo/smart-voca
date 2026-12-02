@@ -10,7 +10,6 @@
   <input type="search" name="q" value="{{ query }}" placeholder="영어나 뜻으로 찾기" aria-label="단어 찾기" autofocus>
   <button type="submit">찾기</button>
   {% if query %}<a class="button ghost" href="/words">전체 보기</a>{% endif %}
-  {% if g.user and g.user.role == 'admin' %}<span style="flex:1"></span><a class="button ghost" href="/admin/words">단어장 관리</a>{% endif %}
 </form>
 
 <p class="message" style="font-size:14px;margin-bottom:6px">{{ total }}개{% if query %} 찾음{% endif %}</p>

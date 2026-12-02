@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{# 2026-12-02 - 관리 전용 레이아웃 (작업계획_261202_관리자 화면 분리 v0.1, 결정 A).
+   base.html의 머리(head)·알림·스크립트는 그대로 쓰고, 위쪽 메뉴(header)와 아래 탭(tabbar)만 관리 메뉴로 바꾼다.
+   실제 권한 검사는 서버의 admin_required가 한다 (결정 C). g.user가 없어도 깨지지 않게 만든다. #}
+{% set admin_menu = [
+  ('admin_users', '/admin/users', '사용자 관리', 'i-users'),
+  ('admin_words', '/admin/words', '단어장 관리', 'i-book'),
+] %}
+{% block body_class %}admin{% endblock %}
+{% block header %}
+<header class="topnav admin-nav">
+  <div class="topnav-inner">
+    <a class="logo" href="/admin/users" aria-label="스마트 보카 관리 화면"><span class="logo-mark" aria-hidden="true">S</span>스마트 보카<span class="admin-badge">관리</span></a>
+    <nav class="topnav-menu" aria-label="관리 메뉴">
+      {% for key, href, label, icon in admin_menu %}
+      <a class="top-link {{ 'active' if active == key else '' }}" href="{{ href }}" {{ 'aria-current=page' if active == key }}>{{ label }}</a>
+      {% endfor %}
+    </nav>
+    <div class="topnav-auth">
+      {% if g.user %}<span class="admin-who">{{ g.user.display_name }}</span>{% endif %}
+      <a class="button ghost home-link" href="/">학습 화면으로</a>
+      {% if g.user %}
+      <form method="post" action="/logout">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="button ghost">로그아웃</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+</header>
+{% endblock %}
+{% block tabbar %}
+<nav class="tabbar" aria-label="관리 메뉴">
+  {% for key, href, label, icon in admin_menu %}
+  <a href="{{ href }}" class="{{ 'active' if active == key else '' }}" {{ 'aria-current=page' if active == key }}>
+    <svg aria-hidden="true"><use href="#{{ icon }}"/></svg><span>{{ label | replace(' 관리', '') }}</span>
+  </a>
+  {% endfor %}
+  <a href="/"><svg aria-hidden="true"><use href="#i-home"/></svg><span>학습 화면</span></a>
+</nav>
+{% endblock %}

@@ -278,6 +278,12 @@ def create_app(
 
     # --- 관리: 사용자 ---
 
+    @app.get("/admin")
+    @admin_required
+    def admin_home():
+        # 관리 화면 입구 (프로필 메뉴의 '관리 화면'). 사용자 관리부터 연다 (작업계획_261202_관리자 화면 분리)
+        return redirect(url_for("admin_users_page"))
+
     @app.get("/admin/users")
     @admin_required
     def admin_users_page():

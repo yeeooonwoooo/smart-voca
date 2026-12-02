@@ -306,5 +306,51 @@ class AuthTest(unittest.TestCase):
         self.assertEqual(student.post("/admin/words/import", data={"csrf_token": token}).status_code, 403)
 
 
+    # --- 관리자 화면 분리 (작업계획_261202_관리자 화면 분리 v0.1, TC-A1~A4) ---
+
+    def test_a1_admin_pages_use_admin_layout(self) -> None:
+        self.setup_admin()
+        page = self.client.get("/admin/users").get_data(as_text=True)
+        self.assertIn("admin-nav", page)
+        self.assertIn('href="/admin/users"', page)
+        self.assertIn('href="/admin/words"', page)
+        self.assertIn("학습 화면으로", page)
+        self.assertNotIn("학습하기", page)  # 학습 메뉴는 섞이지 않는다
+        for path in ("/admin/words", "/admin/words/import", "/admin/words/edit?english=word000"):
+            self.assertIn("admin-nav", self.client.get(path).get_data(as_text=True), path)
+
+    def test_a2_user_pages_have_no_admin_menu(self) -> None:
+        self.setup_admin()
+        for path in ("/", "/today", "/words", "/stats"):
+            page = self.client.get(path).get_data(as_text=True)
+            self.assertNotIn('href="/admin/users"', page, path)
+            self.assertNotIn('href="/admin/words"', page, path)
+            self.assertNotIn("admin-nav", page, path)
+        # 관리자에게는 프로필 메뉴에 관리 화면 입구 하나만 있다
+        self.assertIn('href="/admin"', self.client.get("/").get_data(as_text=True))
+
+    def test_a3_student_cannot_open_admin_pages(self) -> None:
+        self.setup_admin()
+        student = self.app.test_client()
+        self.signup(student, "student1")
+        for path in ("/admin", "/admin/users", "/admin/words"):
+            response = student.get(path)
+            self.assertEqual(response.status_code, 403, path)
+            self.assertNotIn("admin-nav", response.get_data(as_text=True))
+        self.assertNotIn('href="/admin"', student.get("/").get_data(as_text=True))
+
+    def test_a4_admin_login_goes_home(self) -> None:
+        self.setup_admin()
+        self.client.post("/logout", data={"csrf_token": self.token()})
+        response = self.client.post("/login", data={"username": "teacher", "password": "secret123"})
+        self.assertEqual(response.headers["Location"], "/")
+
+    def test_admin_entrance_redirects_to_user_management(self) -> None:
+        self.setup_admin()
+        response = self.client.get("/admin")
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.headers["Location"].endswith("/admin/users"))
+
+
 if __name__ == "__main__":
     unittest.main()
