@@ -85,6 +85,24 @@ def wrong_counts(db: Database, user_id: int) -> dict[str, int]:
     return {row["english_key"]: row["wrong"] for row in rows}
 
 
+def last_seen_days(db: Database, user_id: int) -> dict[str, date]:
+    """단어별로 마지막으로 본 날 (오늘의 단어로 받은 날, 시험에 나온 날 중 늦은 날). 한 번도 안 본 단어는 없다.
+
+    가중치 출제(VOCA-FR-022)에서 '안 본 단어'와 '오래된 단어'를 가리는 데 쓴다.
+    """
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT english_key, MAX(day) AS last_day FROM ("
+            " SELECT w.english_key, d.day FROM study_day_words d JOIN words w ON w.id = d.word_id WHERE d.user_id = ?"
+            " UNION ALL"
+            " SELECT w.english_key, s.day FROM quiz_items i JOIN quiz_sessions s ON s.id = i.session_id"
+            " JOIN words w ON w.id = i.word_id WHERE i.user_id = ?"
+            ") GROUP BY english_key",
+            (user_id, user_id),
+        ).fetchall()
+    return {row["english_key"]: date.fromisoformat(row["last_day"]) for row in rows}
+
+
 def filter_period(records: list[dict], start: date, end: date) -> list[dict]:
     """시작일과 종료일(포함)에 해당하는 이력만 남긴다."""
     start_text, end_text = start.isoformat(), end.isoformat()

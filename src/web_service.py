@@ -14,9 +14,12 @@ from pathlib import Path
 
 from daily import QUIZ_SIZE, choose_review_keys, next_weekly_date, todays_words, weekly_due_date, weekly_pool
 from db import Database
-from history_store import EVENT_QUIZ, filter_period, read_history, record_known, record_study, wrong_counts
+from history_store import EVENT_QUIZ, filter_period, last_seen_days, read_history, record_known, record_study, wrong_counts
 from progress_store import day_number_for, day_record, get_day, read_state, write_state
-from quiz import QTYPE_LABELS, QUIZ_MODE_LABELS, QUIZ_MODE_MIXED, QUIZ_MODES, Question, QuizError, build_quiz, grade
+from quiz import (
+    DIRECTION_LABELS, FORMAT_LABELS, OX_QTYPES, QTYPE_LABELS, QUIZ_MODE_LABELS, QUIZ_MODE_MIXED, QUIZ_MODES, Question,
+    QuizError, build_quiz, custom_qtypes, grade, question_weight,
+)
 from quiz_store import StaleAnswerError, create_session, load_session, record_answer
 from report import build_report
 from settings_store import get_settings, review_count
@@ -24,7 +27,9 @@ from word_store import REVIEW_STATUSES, STATUS_REVIEWED, Word, list_words, updat
 
 KIND_DAILY = "daily"
 KIND_WEEKLY = "weekly"
-KIND_LABELS = {KIND_DAILY: "일일 시험", KIND_WEEKLY: "주간 시험"}
+KIND_CUSTOM = "custom"
+KIND_LABELS = {KIND_DAILY: "일일 시험", KIND_WEEKLY: "주간 시험", KIND_CUSTOM: "직접 설정 시험"}
+CUSTOM_SIZE_RANGE = (5, 50)  # 직접 설정 시험 문제 수 (VOCA-FR-021)
 RECENT_RESULT_COUNT = 3
 
 
@@ -144,24 +149,59 @@ class VocaService:
 
     # --- 시험 ---
 
-    def start_quiz(self, kind: str, today: date, mode: str = QUIZ_MODE_MIXED) -> dict:
-        """시험을 시작한다. mode는 랜덤(mixed) 또는 유형 하나(ko2en, en2ko, ox, blank).
+    def word_weights(self, words: list[Word], today: date) -> dict[str, float]:
+        """출제 가중치: 안 본 단어·오래된 단어·자주 틀린 단어일수록 크다 (VOCA-FR-022, quiz.question_weight)."""
+        seen = last_seen_days(self.db, self.user_id)
+        wrong = wrong_counts(self.db, self.user_id)
+        return {word.key: question_weight(seen.get(word.key), wrong.get(word.key, 0), today) for word in words}
 
+    def start_quiz(
+        self,
+        kind: str,
+        today: date,
+        mode: str = QUIZ_MODE_MIXED,
+        size: int | None = None,
+        direction: str | None = None,
+        formats: list[str] | None = None,
+    ) -> dict:
+        """시험을 시작한다.
+
+        - 일일·주간: 20문항, mode는 랜덤(mixed) 또는 유형 하나(ko2en, en2ko, ox, blank).
+        - 직접 설정(custom): 검토 완료 단어 전체에서 size문항, direction(en2ko/ko2en/mixed)과 formats(short/choice/ox/blank 중
+          하나 이상)로 유형을 정한다 (VOCA-FR-021, 023, 024). size가 없으면 설정의 시험 기본 문제 수.
+        - 어느 시험이든 단어는 가중치 무작위로 뽑는다 (VOCA-FR-022).
         2026-11-26: 이미 본 시험도 다시 볼 수 있다. 다시 본 회차도 결과·캘린더에 한 회차로 남는다.
         """
         if kind not in KIND_LABELS:
             raise ServiceError("시험 종류가 올바르지 않습니다.")
-        if mode not in QUIZ_MODES:
-            raise ServiceError("시험 유형이 올바르지 않습니다.")
         words, reviewed, by_key, state = self._context()
         todays = self._todays(state, reviewed, by_key, today)
         record = day_record(state, today)
+        quiz_size = QUIZ_SIZE
+
+        if kind == KIND_CUSTOM:
+            low, high = CUSTOM_SIZE_RANGE
+            quiz_size = self.settings()["quiz_size"] if size is None else size
+            if not low <= quiz_size <= high:
+                raise ServiceError(f"문제 수는 {low}~{high}개 사이로 골라 주세요.")
+            try:
+                qtypes = custom_qtypes(direction or "", list(formats or []))
+            except QuizError as error:
+                raise ServiceError(str(error)) from error
+            pool = reviewed
+            if len(pool) < quiz_size:
+                raise ServiceError(f"검토 완료 단어가 {len(pool)}개라서 {quiz_size}문항을 낼 수 없습니다.")
+            mode = f"{direction}:{'+'.join(item for item in FORMAT_LABELS if item in formats)}"
+        elif mode not in QUIZ_MODES:
+            raise ServiceError("시험 유형이 올바르지 않습니다.")
+        else:
+            qtypes = QUIZ_MODES[mode]
 
         if kind == KIND_DAILY:
             if len(todays) < QUIZ_SIZE:
                 raise ServiceError(f"오늘 단어가 {QUIZ_SIZE}개보다 적어서 일일 시험을 열 수 없습니다.")
             pool = todays
-        else:
+        elif kind == KIND_WEEKLY:
             if weekly_due_date(state, today) is None:
                 raise ServiceError("오늘은 주간 시험 날이 아닙니다.")
             pool = weekly_pool(state, by_key, today)
@@ -170,7 +210,7 @@ class VocaService:
 
         self._save(state)
         try:
-            questions = build_quiz(pool, self.rng, QUIZ_SIZE, QUIZ_MODES[mode])
+            questions = build_quiz(pool, self.rng, quiz_size, qtypes, self.word_weights(pool, today))
         except QuizError as error:
             raise ServiceError(str(error)) from error
 
@@ -182,7 +222,7 @@ class VocaService:
             "kind": kind,
             "kind_label": KIND_LABELS[kind],
             "mode": mode,
-            "mode_label": QUIZ_MODE_LABELS[mode],
+            "mode_label": mode_label(mode),
             "total": len(questions),
             "index": 0,
             "question": question_payload(questions[0], 0, len(questions)),
@@ -224,7 +264,7 @@ class VocaService:
             "kind": session["kind"],
             "kind_label": KIND_LABELS[session["kind"]],
             "mode": session["mode"],
-            "mode_label": QUIZ_MODE_LABELS[session["mode"]],
+            "mode_label": mode_label(session["mode"]),
             "total": len(questions),
             "correct": len(questions) - len(session["wrong"]),
             "wrong": session["wrong"],
@@ -339,7 +379,7 @@ class VocaService:
     def make_report(self, start: date, end: date) -> Path:
         if start > end:
             raise ServiceError("시작일이 종료일보다 늦습니다.")
-        history = drop_abandoned(filter_period(self._history(), start, end))
+        history = filter_period(self._history(), start, end)  # 끝까지 푼 시험만 들어 있다
         meanings = {word.english: word.meaning_text for word in self.load_words()}
         output = self.report_dir / f"스마트보카_{start.isoformat()}_{end.isoformat()}.pdf"
         build_report(output, start, end, history, meanings)
@@ -391,25 +431,20 @@ class VocaService:
         return {
             day: [
                 {**session, "kind_label": KIND_LABELS.get(session["kind"], session["kind"])}
+                # 도중에 그만둔 시험은 read_history가 이미 뺀다 (quiz_sessions.finished_at). 문제 수는 회차마다 다를 수 있다
                 for session in sessions.values()
-                # 도중에 그만둔 시험(20문항을 다 풀지 않은 회차)은 결과·캘린더·보고서에서 뺀다
-                if session["total"] >= QUIZ_SIZE
             ]
             for day, sessions in grouped.items()
         }
 
 
-def drop_abandoned(history: list[dict]) -> list[dict]:
-    """20문항을 다 풀지 않은 시험 회차의 답 기록을 뺀다. 공부 기록 등 다른 이벤트는 그대로 둔다."""
-    answered: dict[str, int] = {}
-    for record in history:
-        if record.get("event") == EVENT_QUIZ:
-            answered[record["session"]] = answered.get(record["session"], 0) + 1
-    return [
-        record
-        for record in history
-        if record.get("event") != EVENT_QUIZ or answered[record["session"]] >= QUIZ_SIZE
-    ]
+def mode_label(mode: str) -> str:
+    """시험 형식 이름. 직접 설정 시험은 '방향 · 형식+형식' (예: 섞기 · 단답+4지선다)."""
+    if mode in QUIZ_MODE_LABELS:
+        return QUIZ_MODE_LABELS[mode]
+    direction, _, formats = mode.partition(":")
+    names = "+".join(FORMAT_LABELS.get(item, item) for item in formats.split("+") if item)
+    return f"{DIRECTION_LABELS.get(direction, direction)} · {names}"
 
 
 def type_accuracy(sessions: list[dict]) -> list[dict]:
@@ -465,7 +500,7 @@ def question_payload(question: Question, index: int, total: int) -> dict:
         "type_label": QTYPE_LABELS[question.qtype],
         "prompt": question.prompt,
         "hint": question.hint,
-        "choices": ["O", "X"] if question.qtype == "ox" else [],
+        "choices": ["O", "X"] if question.qtype in OX_QTYPES else list(question.choices),
     }
 
 
