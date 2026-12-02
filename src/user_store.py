@@ -109,6 +109,13 @@ class UserStore:
                 conn.execute("UPDATE users SET role = ? WHERE id = ?", (role, user["id"]))
         return self.get(username)
 
+    def set_public(self, username: str, public: bool) -> dict:
+        """다른 계정에 내 학습 현황을 보여 줄지 정한다 (VOCA-FR-052)."""
+        with self.db.connect() as conn:
+            user = _find(conn, username)
+            conn.execute("UPDATE users SET is_public = ? WHERE id = ?", (int(bool(public)), user["id"]))
+        return self.get(username)
+
     def change_password(self, username: str, current: str, new: str) -> None:
         with self.db.connect() as conn:
             user = _find(conn, username)

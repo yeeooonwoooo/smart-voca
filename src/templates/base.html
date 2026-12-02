@@ -37,6 +37,7 @@
   ('stats', '/stats', '학습 현황', '일차, 암기한 단어, 정답률 추이, 자주 틀린 단어', 'i-chart'),
   ('results', '/results', '시험 결과', '회차별 점수와 유형별 정답률', 'i-doc'),
   ('stats', '/stats#report', '학습 보고서', '학습 현황에서 기간을 골라 PDF로 받기', 'i-download'),
+  ('ranking', '/ranking', '순위표', '공개한 계정끼리 학습 현황 보기', 'i-users'),
 ] %}
 <header class="topnav">
   <div class="topnav-inner">
@@ -45,7 +46,7 @@
       <a class="top-link {{ 'active' if active == 'home' else '' }}" href="/" {{ 'aria-current=page' if active == 'home' }}>홈</a>
       {% for group_key, group_label, items, actives in [
         ('study', '학습하기', study_items, ['today', 'quiz', 'words']),
-        ('records', '기록 보기', record_items, ['calendar', 'stats', 'results']),
+        ('records', '기록 보기', record_items, ['calendar', 'stats', 'results', 'ranking']),
       ] %}
       <div class="dd" data-dd>
         <button type="button" class="top-link dd-toggle {{ 'active' if active in actives else '' }}" aria-expanded="false" aria-haspopup="true">{{ group_label }}<svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
@@ -63,6 +64,7 @@
       <div class="dd-panel" role="menu">
         <div class="profile-who"><span class="avatar big">{{ display[:1] }}</span><span><b>{{ display }}</b><small>{{ g.user.username }}{{ ' · 관리자' if is_admin }}</small></span></div>
         <a role="menuitem" href="/account" class="dd-item compact"><span class="dd-icon"><svg aria-hidden="true"><use href="#i-user"/></svg></span><b>내 계정</b></a>
+        <a role="menuitem" href="/settings" class="dd-item compact"><span class="dd-icon"><svg aria-hidden="true"><use href="#i-bolt"/></svg></span><b>설정</b></a>
         {% if is_admin %}
         {# 2026-12-02: 관리 메뉴는 관리 전용 레이아웃(base_admin.html)으로 분리했다. 여기서는 들어가는 입구 하나만 둔다 #}
         <a role="menuitem" href="/admin" class="dd-item compact"><span class="dd-icon"><svg aria-hidden="true"><use href="#i-users"/></svg></span><b>관리 화면</b></a>

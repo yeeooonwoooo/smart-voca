@@ -15,9 +15,10 @@ let quizSession = null;
 let currentQuestion = null;
 let goNext = null; // 답한 뒤 Enter로 다음 문항에 넘어가기 위한 동작
 let pickingMode = false; // 유형 고르기 화면이 떠 있는지 (숫자 키 1~5로 고르기)
-let lastMode = "mixed";
 const QUIZ_SIZES = [10, 20, 30]; // 서버(web_service.QUIZ_SIZES)와 같다
-let quizSize = 20;
+// 처음 고른 상태는 내 설정의 기본값 (VOCA-FR-062). 다시 볼 때는 직전에 고른 값
+let lastMode = (typeof QUIZ_DEFAULTS !== "undefined" && QUIZ_DEFAULTS.mode) || "mixed";
+let quizSize = typeof QUIZ_DEFAULTS !== "undefined" && QUIZ_SIZES.includes(QUIZ_DEFAULTS.size) ? QUIZ_DEFAULTS.size : 20;
 
 // 시험 시작 전에 고르는 5가지 형식. mode 값은 서버(quiz.py의 QUIZ_MODES)와 같다.
 const QUIZ_MODES = [

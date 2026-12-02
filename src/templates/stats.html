@@ -4,8 +4,14 @@
 {% block content %}
 {# 2026-12-02 - 학습 진척 통계(VOCA-FR-031~034)와 PDF 보고서(작업계획 D-3). 값은 모두 DB 이력에서 계산한다 #}
 <div class="doc-icon" aria-hidden="true"><svg><use href="#i-chart"/></svg></div>
+{% if viewing %}
+<p class="message"><a href="/ranking">순위표</a> / {{ viewing.display_name }}</p>
+<h1 class="doc-title">{{ viewing.display_name }}님의 학습 현황</h1>
+<div class="callout blue"><svg aria-hidden="true"><use href="#i-lock"/></svg><div class="grow">{{ viewing.display_name }}님이 공개한 학습 현황이에요. 보기만 할 수 있어요.</div></div>
+{% else %}
 <h1 class="doc-title">학습 현황</h1>
 <p class="doc-sub">지금까지 공부한 기록과 시험 정답률을 한눈에 봐요.</p>
+{% endif %}
 
 <div class="stat-grid">
   <div class="stat"><div class="stat-label">현재 일차</div><div class="stat-value">{% if view.current_day %}{{ view.current_day }}<small>일차</small>{% else %}<span class="todo">시작 전</span>{% endif %}</div></div>
@@ -54,7 +60,7 @@
 
 <h2 class="section" id="top-wrong">자주 틀리는 단어</h2>
 <nav class="top-pick" aria-label="몇 개 볼까요">
-  {% for choice in top_choices %}<a class="button ghost {{ 'on' if choice == view.top }}" href="/stats?top={{ choice }}#top-wrong" {{ 'aria-current=true' if choice == view.top }}>상위 {{ choice }}개</a>{% endfor %}
+  {% for choice in top_choices %}<a class="button ghost {{ 'on' if choice == view.top }}" href="{{ ('/users/' ~ viewing.username ~ '/stats') if viewing else '/stats' }}?top={{ choice }}#top-wrong" {{ 'aria-current=true' if choice == view.top }}>상위 {{ choice }}개</a>{% endfor %}
 </nav>
 {% if view.top_wrong %}
 <div class="table-wrap"><table>
@@ -67,6 +73,7 @@
 <p class="message">아직 틀린 단어가 없어요.</p>
 {% endif %}
 
+{% if not viewing %}
 <h2 class="section" id="report">학습 보고서 PDF</h2>
 {% if error %}<div class="banner-error" role="alert">{{ error }}</div>{% endif %}
 <p class="message">고른 기간의 공부 완료, 시험 점수, 유형별 정답률, 틀린 단어를 PDF 파일 하나로 정리해요.</p>
@@ -78,6 +85,7 @@
   </div>
   <button type="submit" class="primary">PDF 내려받기</button>
 </form>
+{% endif %}
 {% endblock %}
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/stats.js') }}"></script>

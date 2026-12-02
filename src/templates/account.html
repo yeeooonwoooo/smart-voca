@@ -10,7 +10,7 @@
 </dl>
 
 {% if g.user.role == 'admin' %}
-<div class="callout"><svg aria-hidden="true"><use href="#i-lock"/></svg><div class="grow"><strong>관리</strong><p><a href="/admin/users">사용자 관리</a> · <a href="/admin/words">단어장 관리</a></p></div></div>
+<div class="callout"><svg aria-hidden="true"><use href="#i-lock"/></svg><div class="grow"><strong>관리</strong><p>사용자와 단어장은 <a href="/admin">관리 화면</a>에서 관리해요.</p></div></div>
 {% endif %}
 
 <form method="post" action="/account/profile" class="card-form">

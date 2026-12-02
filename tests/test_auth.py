@@ -7,6 +7,7 @@
 # 실행 방법: 프로젝트 루트에서 `python -m unittest discover -s tests -v`
 
 import io
+import os
 import re
 import tempfile
 import unittest
@@ -27,7 +28,7 @@ class AuthTest(unittest.TestCase):
         self.data = Path(self.temp.name)
         self.book = self.data / "books" / "book.csv"
         make_book(self.book, 120)
-        self.app = create_app(today_fn=lambda: date(2026, 11, 1), data_dir=self.data, book_path=self.book)
+        self.app = create_app(today_fn=lambda: date(2026, 11, 1), data_dir=self.data, book_path=self.book, demo_accounts=False)
         self.client = self.app.test_client()
         self.db = Database(self.data / "voca.db")
         self.users = UserStore(self.db, self.data / "reports")
@@ -97,13 +98,13 @@ class AuthTest(unittest.TestCase):
         # VOCA-NFR-003: 빈 DB에서 시작하면 테이블을 만들고 단어장을 적재한다. 다시 시작해도 두 번 넣지 않는다
         self.assertEqual(self.db.table_names(), sorted(TABLES))
         self.assertEqual(len(list_words(self.db)), 120)
-        create_app(today_fn=lambda: date(2026, 11, 1), data_dir=self.data, book_path=self.book)
+        create_app(today_fn=lambda: date(2026, 11, 1), data_dir=self.data, book_path=self.book, demo_accounts=False)
         self.assertEqual(len(list_words(self.db)), 120)
 
     def test_records_survive_restart(self) -> None:
         self.setup_admin()
         self.client.post("/today/study-done", data={"csrf_token": self.token()})
-        restarted = create_app(today_fn=lambda: date(2026, 11, 1), data_dir=self.data, book_path=self.book).test_client()
+        restarted = create_app(today_fn=lambda: date(2026, 11, 1), data_dir=self.data, book_path=self.book, demo_accounts=False).test_client()
         restarted.post("/login", data={"username": "teacher", "password": "secret123"})
         self.assertIn("남은 할 일 <b>1개</b>", restarted.get("/").get_data(as_text=True))
 
@@ -350,6 +351,83 @@ class AuthTest(unittest.TestCase):
         response = self.client.get("/admin")
         self.assertEqual(response.status_code, 302)
         self.assertTrue(response.headers["Location"].endswith("/admin/users"))
+
+
+    # --- 7단계: 시연 계정, 설정, 순위표 (VOCA-FR-041~062) ---
+
+    def test_demo_accounts_created_on_empty_db(self) -> None:
+        # 빈 DB에서 앱을 시작하면 시연용 계정이 생긴다. 다시 시작해도 한 번만 (ADR-20)
+        from demo_accounts import DEMO_ACCOUNTS
+        demo_dir = self.data / "demo"
+        create_app(data_dir=demo_dir, book_path=self.book)
+        create_app(data_dir=demo_dir, book_path=self.book)
+        store = UserStore(Database(demo_dir / "voca.db"), demo_dir / "reports")
+        users = {user["username"]: user for user in store.list_users()}
+        self.assertEqual(set(users), {name for name, *_ in DEMO_ACCOUNTS})
+        self.assertEqual(users["demo1"]["role"], "admin")
+        self.assertEqual(users["demo2"]["role"], "user")
+        self.assertTrue(all(user["is_public"] for user in users.values()))
+        # 리포에는 해시만 있다: 코드에 원문 비밀번호가 없다
+        source = (Path(__file__).resolve().parents[1] / "src" / "demo_accounts.py").read_text(encoding="utf-8")
+        self.assertNotIn("password=", source)
+        self.assertTrue(all(item[3].startswith(("scrypt:", "pbkdf2:")) for item in DEMO_ACCOUNTS))
+
+    def test_settings_page_saves_values_and_public_flag(self) -> None:
+        self.setup_admin()
+        token = self.token()
+        self.assertEqual(self.client.get("/settings").status_code, 200)
+        response = self.client.post(
+            "/settings",
+            data={"csrf_token": token, "daily_size": "15", "review_ratio": "40", "quiz_size": "10", "quiz_mode": "ox", "is_public": "1"},
+            follow_redirects=True,
+        )
+        self.assertIn("설정을 저장했어요", response.get_data(as_text=True))
+        from settings_store import get_settings
+        user = self.users.get("teacher")
+        self.assertEqual(get_settings(self.db, user["id"]), {"daily_size": 15, "review_ratio": 40, "quiz_size": 10, "quiz_mode": "ox"})
+        self.assertEqual(user["is_public"], 1)
+        # 시험 시작 화면 기본값과 오늘의 단어 수가 설정을 따른다
+        self.assertIn('"size": 10', self.client.get("/quiz?kind=daily").get_data(as_text=True))
+        self.client.get("/today")
+        self.assertEqual(len(self.today_words("teacher")["words"]), 15)
+        bad = self.client.post(
+            "/settings", data={"csrf_token": token, "daily_size": "500", "review_ratio": "20", "quiz_size": "20", "quiz_mode": "mixed"},
+            follow_redirects=True,
+        )
+        self.assertIn("5~100", bad.get_data(as_text=True))
+
+    def test_ranking_shows_only_public_accounts(self) -> None:
+        self.setup_admin()
+        student = self.app.test_client()
+        self.signup(student, "student1")
+        hidden = self.app.test_client()
+        self.signup(hidden, "student2")
+        self.users.set_public("student1", True)
+        page = self.client.get("/ranking").get_data(as_text=True)
+        self.assertIn("student1", page)
+        self.assertIn("teacher", page)  # 나는 비공개여도 보인다
+        self.assertNotIn("student2", page)
+        self.assertIn("내 학습 현황은 지금 비공개", page)
+        # 공개한 계정의 현황은 보기만 가능, 비공개 계정은 막힌다
+        view = self.client.get("/users/student1/stats")
+        self.assertEqual(view.status_code, 200)
+        text = view.get_data(as_text=True)
+        self.assertIn("보기만 할 수 있어요", text)
+        self.assertNotIn('action="/report"', text)
+        self.assertEqual(self.client.get("/users/student2/stats").status_code, 403)
+        self.assertEqual(self.client.get("/users/nobody/stats").status_code, 404)
+        self.assertEqual(student.get("/users/student1/stats").headers["Location"], "/stats")
+
+    @unittest.skipUnless(os.environ.get("SMARTVOCA_DEMO2_PASSWORD"), "시연 계정 비밀번호는 리포에 없다 (환경변수로 줄 때만 확인)")
+    def test_demo_accounts_can_see_each_other(self) -> None:
+        demo_dir = self.data / "demo2"
+        app = create_app(today_fn=lambda: date(2026, 11, 1), data_dir=demo_dir, book_path=self.book)
+        client = app.test_client()
+        password = os.environ["SMARTVOCA_DEMO2_PASSWORD"]
+        self.assertEqual(client.post("/login", data={"username": "demo2", "password": password}).status_code, 302)
+        page = client.get("/ranking").get_data(as_text=True)
+        self.assertIn("demo1", page)
+        self.assertEqual(client.get("/users/demo1/stats").status_code, 200)
 
 
 if __name__ == "__main__":

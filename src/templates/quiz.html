@@ -19,6 +19,8 @@
 {% block scripts %}
 <script>
   const QUIZ_KIND = "{{ kind }}";
+  // 문제 수·형식 기본값 (내 설정, VOCA-FR-062)
+  const QUIZ_DEFAULTS = {{ defaults | tojson }};
 </script>
 <script src="{{ url_for('static', filename='js/quiz.js') }}"></script>
 {% endblock %}

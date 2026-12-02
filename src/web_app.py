@@ -27,11 +27,14 @@ from flask import Flask, abort, flash, g, jsonify, redirect, render_template, re
 from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
 
 from daily import DAILY_SIZE, QUIZ_SIZE
+from quiz import QUIZ_MODE_LABELS
 from report import ReportError
 from web_service import ServiceError, VocaService, type_accuracy, week_range
 from config import BUNDLED_BOOK_PATH
 from db import Database
-from stats_store import TOP_WRONG_CHOICES
+from demo_accounts import ensure_demo_accounts
+from settings_store import QUIZ_MODE_CHOICES, QUIZ_SIZE_CHOICES, save_settings
+from stats_store import TOP_WRONG_CHOICES, leaderboard
 from user_store import ROLE_ADMIN, ROLE_USER, UserError, UserStore, load_secret_key
 from word_store import (
     REVIEW_STATUSES, STATUS_REVIEWED, UPLOAD_MAX_BYTES, WordFileError, delete_word, import_words, list_words,
@@ -82,12 +85,14 @@ def create_app(
     today_fn: Callable[[], date] = config.today,
     data_dir: Path | str | None = None,
     book_path: Path | str | None = None,
+    demo_accounts: bool = True,
 ) -> Flask:
     """웹 앱을 만든다.
 
     - service를 넘기면 로그인 없이 그 서비스 하나로 동작한다 (테스트용 한 사람 모드).
     - 그 밖에는 로그인 모드다. DB는 data_dir/voca.db (data_dir이 없으면 환경변수 DB_PATH, config.py).
     - book_path: 단어장이 비어 있을 때 적재할 CSV (기본은 리포의 원본 단어장).
+    - demo_accounts: 시작할 때 시연용 계정(demo1 관리자, demo2 학생)이 없으면 만든다 (ADR-20). 테스트는 끈다.
     """
     app = Flask(__name__)
     data = Path(data_dir) if data_dir else config.data_dir()
@@ -96,6 +101,8 @@ def create_app(
     db.init()
     if not single_user:
         seed_words(db, Path(book_path) if book_path else BUNDLED_BOOK_PATH)
+        if demo_accounts:
+            ensure_demo_accounts(db)
     users = UserStore(db, data / "reports")
     app.secret_key = load_secret_key(data / ".secret_key") if not single_user else "single-user-mode"
     # 업로드는 20MB까지 (서버 규칙, VOCA-FR-003 CSV 일괄 등록)
@@ -275,6 +282,64 @@ def create_app(
                 return redirect(url_for("account_page"))
         flash("비밀번호를 바꿨어요.")
         return redirect(url_for("account_page"))
+
+    # --- 설정 (VOCA-FR-061~062, 공개 여부 VOCA-FR-052) ---
+
+    @app.get("/settings")
+    def settings_page():
+        if single_user:
+            abort(404)
+        return render_template(
+            "settings.html", active="settings", settings=current().settings(),
+            size_choices=QUIZ_SIZE_CHOICES, mode_choices=QUIZ_MODE_CHOICES, mode_labels=QUIZ_MODE_LABELS,
+        )
+
+    @app.post("/settings")
+    def settings_save():
+        form = request.form
+        values = {
+            "daily_size": form.get("daily_size", ""), "review_ratio": form.get("review_ratio", ""),
+            "quiz_size": form.get("quiz_size", ""), "quiz_mode": form.get("quiz_mode", ""),
+        }
+        with lock:
+            try:
+                save_settings(db, g.user["id"], values)
+            except ValueError as error:
+                flash(str(error), "error")
+                return redirect(url_for("settings_page"))
+            users.set_public(g.user["username"], form.get("is_public") == "1")
+        flash("설정을 저장했어요. 하루 학습량과 복습 비율은 다음에 오늘의 단어를 정할 때부터 적용돼요.")
+        return redirect(url_for("settings_page"))
+
+    # --- 순위표와 다른 계정의 학습 현황 (VOCA-FR-051~053) ---
+
+    @app.get("/ranking")
+    def ranking_page():
+        if single_user:
+            abort(404)
+        return render_template("ranking.html", active="ranking", board=leaderboard(db, g.user["id"]), me=g.user)
+
+    @app.get("/users/<username>/stats")
+    def user_stats_page(username: str):
+        # 다른 계정의 학습 현황은 그 사람이 공개했을 때만, 조회만 할 수 있다 (VOCA-FR-052, VOCA-FR-053)
+        if single_user:
+            abort(404)
+        if username == g.user["username"]:
+            return redirect(url_for("stats_page"))
+        target = users.get(username)
+        if target is None:
+            abort(404)
+        if not target["is_public"]:
+            return render_template(
+                "error.html", active="ranking", title="공개하지 않은 계정이에요",
+                message=f"{target['display_name']}님은 학습 현황을 공개하지 않았어요.",
+            ), 403
+        top = request.args.get("top", type=int) or 10
+        if top not in TOP_WRONG_CHOICES:
+            top = 10
+        with lock:
+            view = service_for(target).stats(today(), top)
+        return render_template("stats.html", active="ranking", view=view, top_choices=TOP_WRONG_CHOICES, viewing=target)
 
     # --- 관리: 사용자 ---
 
@@ -505,7 +570,10 @@ def create_app(
         kind = request.args.get("kind", "daily")
         if kind not in ("daily", "weekly"):
             abort(404)
-        return render_template("quiz.html", active="quiz", kind=kind)
+        # 시험 시작 화면의 문제 수·형식 기본값은 설정에서 가져온다 (VOCA-FR-062)
+        settings = current().settings()
+        defaults = {"size": settings["quiz_size"], "mode": settings["quiz_mode"]}
+        return render_template("quiz.html", active="quiz", kind=kind, defaults=defaults)
 
     @app.get("/calendar")
     def calendar_page():

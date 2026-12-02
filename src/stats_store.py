@@ -89,3 +89,32 @@ def top_wrong_words(db: Database, user_id: int, limit: int = 10) -> list[dict]:
          "rate": round((row["attempts"] - row["wrong"]) * 100 / row["attempts"])}
         for row in rows
     ]
+
+
+def leaderboard(db: Database, viewer_id: int) -> list[dict]:
+    """순위표 (VOCA-FR-051): 이력을 공개한 계정과 나. 암기한 단어가 많은 순, 같으면 정답률이 높은 순.
+
+    값은 모두 DB 이력에서 계산한다 (VOCA-FR-034). 공개하지 않은 다른 계정은 넣지 않는다 (VOCA-FR-052).
+    """
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT u.id, u.username, u.display_name, u.is_public,"
+            " (SELECT MAX(day_number) FROM study_days d WHERE d.user_id = u.id) AS current_day,"
+            " (SELECT COUNT(DISTINCT dw.word_id) FROM study_day_words dw JOIN words w ON w.id = dw.word_id"
+            "   WHERE dw.user_id = u.id AND dw.known = 1 AND w.review_status = ?) AS memorized,"
+            " (SELECT COUNT(*) FROM quiz_sessions s WHERE s.user_id = u.id AND s.finished_at IS NOT NULL) AS quizzes,"
+            " (SELECT SUM(correct) FROM quiz_sessions s WHERE s.user_id = u.id AND s.finished_at IS NOT NULL) AS correct,"
+            " (SELECT SUM(total) FROM quiz_sessions s WHERE s.user_id = u.id AND s.finished_at IS NOT NULL) AS total"
+            " FROM users u WHERE u.is_public = 1 OR u.id = ?",
+            (REVIEWED, viewer_id),
+        ).fetchall()
+    board = [
+        {"username": row["username"], "display_name": row["display_name"], "is_me": row["id"] == viewer_id,
+         "is_public": bool(row["is_public"]), "current_day": row["current_day"] or 0, "memorized": row["memorized"],
+         "quizzes": row["quizzes"], "rate": round(row["correct"] * 100 / row["total"]) if row["total"] else None}
+        for row in rows
+    ]
+    board.sort(key=lambda item: (-item["memorized"], -(item["rate"] or 0), item["username"]))
+    for rank, item in enumerate(board, start=1):
+        item["rank"] = rank
+    return board

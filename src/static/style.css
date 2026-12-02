@@ -553,3 +553,5 @@ details.danger-zone button { min-height: 38px; padding: 6px 12px; }
   .admin-nav .logo { font-size: 18px; }
   .admin-nav .topnav-auth .button { padding: 6px 12px; }
 }
+tr.me td { background: var(--indigo-soft); }
+.card-form p.message + h2 { margin-top: 28px; }
