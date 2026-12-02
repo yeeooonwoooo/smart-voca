@@ -115,5 +115,32 @@ class GradeTest(unittest.TestCase):
             build_quiz(sample_pool(50), random.Random(10), 20, ("essay",))
 
 
+    # --- 빈칸 대체 (ADR-17, 2026-12-02) ---
+
+    def test_blank_shortfall_is_filled_with_other_types(self) -> None:
+        # 예문 있는 단어가 3개뿐이면 빈칸은 3문항만, 모자란 2문항은 다른 유형으로 채워 20문항을 맞춘다
+        pool = [Word(f"w{index:02d}", [f"뜻{index}"]) for index in range(27)]
+        pool += [Word(f"ex{index}", [f"예{index}"], example=f"I like ex{index} a lot.") for index in range(3)]
+        questions = build_quiz(pool, random.Random(5), 20, QUIZ_MODES[QUIZ_MODE_MIXED])
+        self.assertEqual(len(questions), 20)
+        self.assertEqual(len({question.word_key for question in questions}), 20)
+        counts = {qtype: sum(1 for question in questions if question.qtype == qtype) for qtype in QTYPES}
+        self.assertEqual(counts[QTYPE_BLANK], 3)
+        self.assertEqual(sum(counts.values()), 20)
+        self.assertTrue(all(counts[qtype] >= 5 for qtype in (QTYPE_KO_TO_EN, QTYPE_EN_TO_KO, QTYPE_OX)))
+
+    def test_no_examples_at_all_still_makes_mixed_quiz(self) -> None:
+        pool = [Word(f"w{index:02d}", [f"뜻{index}"]) for index in range(30)]
+        questions = build_quiz(pool, random.Random(1), 20, QUIZ_MODES[QUIZ_MODE_MIXED])
+        self.assertEqual(len(questions), 20)
+        self.assertNotIn(QTYPE_BLANK, {question.qtype for question in questions})
+
+    def test_blank_only_quiz_still_refused_without_examples(self) -> None:
+        pool = [Word(f"w{index:02d}", [f"뜻{index}"]) for index in range(30)]
+        with self.assertRaises(QuizError) as context:
+            build_quiz(pool, random.Random(1), 20, QUIZ_MODES[QTYPE_BLANK])
+        self.assertIn("예문", str(context.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

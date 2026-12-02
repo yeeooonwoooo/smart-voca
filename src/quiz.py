@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 # 2026-11-11 - 스마트보카 - 시험 문항 생성(한→영, 영→한, OX, 빈칸)과 채점 (ADR-05, ADR-06)
 # 2026-11-26 - 유형을 골라서 볼 수 있게 (build_quiz의 qtypes, QUIZ_MODES)
+# 2026-12-02 - 예문 있는 단어가 모자라면 빈칸은 가능한 만큼만, 나머지는 함께 고른 다른 유형으로 채운다 (ADR-17)
 # 파일 위치: src/quiz.py
 
 from __future__ import annotations
@@ -72,6 +73,9 @@ def build_quiz(
     """pool에서 중복 없이 size개 단어를 골라, 고른 유형(qtypes)에 고르게 나눠 문항을 만든다. 순서는 무작위다.
 
     qtypes를 하나만 주면 모든 문항이 그 유형이다. 나누어떨어지지 않으면 앞 유형부터 한 문항씩 더 낸다.
+    빈칸 문항은 예문에 표제어가 든 단어로만 만들 수 있다. 그런 단어가 모자라면 빈칸은 만들 수 있는 만큼만 내고,
+    모자란 수만큼 함께 고른 다른 유형(빈칸 제외)으로 돌아가며 채운다 (ADR-17). 빈칸만 고른 시험은 채울 유형이
+    없으므로 예전처럼 오류를 낸다.
     """
     if not qtypes or any(qtype not in QTYPES for qtype in qtypes):
         raise QuizError("시험 유형이 올바르지 않습니다.")
@@ -83,8 +87,11 @@ def build_quiz(
     rng.shuffle(order)
     used: set[str] = set()
     questions: list[Question] = []
-    for position, qtype in enumerate(qtypes):
-        per_type = base + (1 if position < extra else 0)
+    blank_shortfall = 0
+    counts = {qtype: base + (1 if position < extra else 0) for position, qtype in enumerate(qtypes)}
+    # 빈칸은 예문 있는 단어만 쓸 수 있으므로 먼저 고른다. 다른 유형이 그 단어를 먼저 가져가면 빈칸이 줄어든다
+    for qtype in sorted(qtypes, key=lambda item: item != QTYPE_BLANK):
+        per_type = counts[qtype]
         picked = 0
         for word in order:
             if picked == per_type:
@@ -97,7 +104,21 @@ def build_quiz(
             picked += 1
             questions.append(_make_question(qtype, word, pool, rng, ox_truth=len(questions) % 2 == 0))
         if picked < per_type:
-            raise QuizError(f"{QTYPE_LABELS[qtype]} 문항을 만들 단어가 부족합니다.")
+            if qtype != QTYPE_BLANK:
+                raise QuizError(f"{QTYPE_LABELS[qtype]} 문항을 만들 단어가 부족합니다.")
+            blank_shortfall += per_type - picked
+
+    if blank_shortfall:
+        fillers = [qtype for qtype in qtypes if qtype != QTYPE_BLANK]
+        if not fillers:
+            raise QuizError(f"{QTYPE_LABELS[QTYPE_BLANK]} 문항을 만들 단어가 부족합니다. (예문이 있는 단어가 모자라요)")
+        # 남은 단어로 다른 유형을 돌아가며 채운다. pool이 size개 이상이므로 단어는 항상 충분하다
+        remaining = (word for word in order if word.key not in used)
+        for index in range(blank_shortfall):
+            word = next(remaining)
+            used.add(word.key)
+            qtype = fillers[index % len(fillers)]
+            questions.append(_make_question(qtype, word, pool, rng, ox_truth=len(questions) % 2 == 0))
 
     rng.shuffle(questions)
     return questions
