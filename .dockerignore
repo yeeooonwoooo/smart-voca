@@ -1,0 +1,26 @@
+# 2026-12-02 - 이미지에 넣지 않을 파일 (개인 기록, 비밀키, 문서, 테스트, 깃)
+.git
+.github
+.gitignore
+.gitattributes
+.dockerignore
+Dockerfile
+ai-agent
+docs
+tests
+README.md
+CLAUDE.md
+*.bat
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.env
+data/.secret_key
+data/users.json
+data/users
+data/progress.json
+data/history.jsonl
+data/reports
+data/_backup_v1.8
+data/books/_backup_*
+smart-voca
