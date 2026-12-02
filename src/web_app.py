@@ -2,7 +2,8 @@
 # -*- coding: utf-8 -*-
 # 2026-11-13 - 스마트보카 - Flask 웹 앱 (로그인, 사용자별 학습 화면, 관리 화면, JSON API)
 # 파일 위치: src/web_app.py
-# 실행 방법: 프로젝트 루트에서 `python src/web_app.py` 후 브라우저에서 http://127.0.0.1:5000 접속
+# 실행 방법(로컬): 프로젝트 루트에서 `python src/web_app.py` 후 브라우저에서 http://127.0.0.1:5000 접속
+# 실행 방법(서버): Dockerfile에서 `gunicorn --chdir src "web_app:create_app()"`로 0.0.0.0:8080에 띄운다 (2026-12-02)
 # 처음 열면 홈(로그인 전에는 소개 화면)이 나온다. 계정이 없을 때 처음 가입한 사람이 관리자가 되고,
 # 기존 data/progress.json, history.jsonl은 그 계정으로 옮긴다.
 
@@ -26,12 +27,12 @@ from werkzeug.exceptions import HTTPException
 from daily import DAILY_SIZE
 from report import ReportError
 from web_service import ServiceError, VocaService, type_accuracy, week_range
+from config import BUNDLED_BOOK_PATH, PROJECT_ROOT, data_dir as configured_data_dir
 from user_store import ROLE_ADMIN, ROLE_USER, UserError, UserStore, load_secret_key
 from word_store import REVIEW_STATUSES, WordFileError, load_word_csv, save_word
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = PROJECT_ROOT / "data"
-BOOK_PATH = DATA_DIR / "books" / "주요영단어2000.csv"
+BOOK_PATH = BUNDLED_BOOK_PATH
 PROGRESS_PATH = DATA_DIR / "progress.json"
 HISTORY_PATH = DATA_DIR / "history.jsonl"
 REPORT_DIR = DATA_DIR / "reports"
@@ -74,6 +75,18 @@ def open_browser(url: str) -> None:
     webbrowser.open(url)
 
 
+def seed_book(book: Path) -> None:
+    """데이터 폴더에 단어장이 없으면 리포의 원본 단어장을 복사해 둔다.
+
+    서버에서는 /data가 빈 채로 시작하고, 관리자가 단어를 고치면 이 복사본만 바뀐다 (이미지 안의 원본은 읽기 전용).
+    2단계(SQLite 전환)에서 words 테이블 최초 적재로 바뀐다.
+    """
+    if book.exists() or not BUNDLED_BOOK_PATH.exists() or book.resolve() == BUNDLED_BOOK_PATH.resolve():
+        return
+    book.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(BUNDLED_BOOK_PATH, book)
+
+
 def create_app(
     service: VocaService | None = None,
     today_fn: Callable[[], date] = date.today,
@@ -86,8 +99,11 @@ def create_app(
     - 그 밖에는 로그인 모드다. data_dir 아래 users.json과 users/<아이디>/ 폴더를 쓴다.
     """
     app = Flask(__name__)
-    data = Path(data_dir) if data_dir else DATA_DIR
+    # 2026-12-02: 기본 데이터 폴더를 환경변수(DATA_DIR, DB_PATH)로 정한다. 서버에서는 /data (config.py)
+    data = Path(data_dir) if data_dir else configured_data_dir()
     book = Path(book_path) if book_path else (data / "books" / BOOK_PATH.name)
+    if book_path is None:
+        seed_book(book)
     single_user = service is not None
     users = UserStore(data / "users.json", data / "users")
     services: dict[str, VocaService] = {}

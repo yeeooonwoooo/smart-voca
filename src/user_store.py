@@ -19,6 +19,8 @@ from pathlib import Path
 
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from config import secret_key_from_env
+
 ROLE_ADMIN = "admin"
 ROLE_USER = "user"
 ROLES = (ROLE_ADMIN, ROLE_USER)
@@ -187,8 +189,11 @@ def check_password(password: str) -> None:
 
 
 def load_secret_key(path: Path | str) -> str:
-    """세션 서명용 비밀키. 환경변수 SMARTVOCA_SECRET_KEY가 있으면 쓰고, 없으면 파일에 만들어 두고 계속 쓴다."""
-    from_env = os.environ.get("SMARTVOCA_SECRET_KEY")
+    """세션 서명용 비밀키. 환경변수 SECRET_KEY(또는 SMARTVOCA_SECRET_KEY)가 있으면 쓰고, 없으면 파일에 만들어 두고 계속 쓴다.
+
+    2026-12-02: 과제 서버 규칙(VOCA-NFR-004)에 맞춰 SECRET_KEY를 먼저 본다. 파일은 로컬 실행용 대체 수단이다.
+    """
+    from_env = secret_key_from_env()
     if from_env:
         return from_env
     file_path = Path(path)
