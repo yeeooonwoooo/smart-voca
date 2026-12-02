@@ -207,7 +207,7 @@ class FlowTest(unittest.TestCase):
         reload_book(self.db, self.book)
         response = self.client.post("/api/quiz/start", json={"kind": "daily"})
         self.assertEqual(response.status_code, 400)
-        self.assertIn("20개보다 적어서", response.get_json()["error"])
+        self.assertIn("10개라서 20문항", response.get_json()["error"])
 
     def test_status_change_affects_today_list(self) -> None:
         make_book(self.book, 400, reviewed=0, other="수정 필요")
@@ -334,6 +334,26 @@ class FlowTest(unittest.TestCase):
         self.assertIn("TODAY_WORDS", text)
         # 오늘의 단어 화면과 같은 목록을 쓴다
         self.assertIn('href="/study/cards"', self.client.get("/today").get_data(as_text=True))
+
+
+    # --- 문제 수 고르기 (VOCA-FR-021, 2026-12-02) ---
+
+    def test_quiz_size_can_be_chosen(self) -> None:
+        for size in (10, 30):
+            started = self.client.post("/api/quiz/start", json={"kind": "daily", "size": size}).get_json()
+            self.assertEqual(started["total"], size)
+            result = self.answer_all(started["session"], "x")
+            self.assertEqual(result["summary"]["total"], size)
+        self.assertEqual([session["total"] for session in self.service.results()], [30, 10])
+        # 일일 시험은 문제 수와 상관없이 오늘 할 일을 채운다
+        self.assertTrue(self.service.today_view(self.now)["daily_done"])
+
+    def test_quiz_size_must_be_10_20_30(self) -> None:
+        for size in (15, 0, "many"):
+            response = self.client.post("/api/quiz/start", json={"kind": "daily", "size": size})
+            self.assertEqual(response.status_code, 400)
+        # 문제 수를 보내지 않으면 20문항
+        self.assertEqual(self.client.post("/api/quiz/start", json={"kind": "daily"}).get_json()["total"], 20)
 
 
 if __name__ == "__main__":

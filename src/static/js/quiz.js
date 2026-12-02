@@ -1,6 +1,7 @@
 // 2026-11-13 - 스마트보카 - 일일·주간 시험 화면 (집중 모드, 문항 표시, 답 제출, 정답·오답 반응, 결과 요약)
 // 2026-11-26 - 정답이면 폭죽, 시험으로 오늘 할 일을 다 끝내면 축하 문구
 // 2026-11-26 - 시작 전에 유형 고르기(랜덤 + 4가지), 결과 화면에서 다시 보기
+// 2026-12-02 - 시작 화면에서 문제 수(10·20·30) 고르기 (VOCA-FR-021)
 // 파일 위치: src/static/js/quiz.js
 
 const quizTitle = document.getElementById("quiz-title");
@@ -15,6 +16,8 @@ let currentQuestion = null;
 let goNext = null; // 답한 뒤 Enter로 다음 문항에 넘어가기 위한 동작
 let pickingMode = false; // 유형 고르기 화면이 떠 있는지 (숫자 키 1~5로 고르기)
 let lastMode = "mixed";
+const QUIZ_SIZES = [10, 20, 30]; // 서버(web_service.QUIZ_SIZES)와 같다
+let quizSize = 20;
 
 // 시험 시작 전에 고르는 5가지 형식. mode 값은 서버(quiz.py의 QUIZ_MODES)와 같다.
 const QUIZ_MODES = [
@@ -149,7 +152,7 @@ async function submitAnswer(answer) {
   }
 }
 
-// 유형 고르기 화면. 하나를 누르면 그 형식으로 20문항을 시작한다. 다시 볼 때는 직전에 고른 형식이 표시돼 있다.
+// 유형 고르기 화면. 문제 수를 고른 뒤 형식 하나를 누르면 시작한다. 다시 볼 때는 직전에 고른 값이 표시돼 있다.
 function renderModePicker() {
   goNext = null;
   currentQuestion = null;
@@ -159,7 +162,24 @@ function renderModePicker() {
   quizCount.hidden = true;
   quizQuit.textContent = "홈으로";
   quizTitle.textContent = "어떤 형식으로 볼까요?";
-  quizBody.replaceChildren(makeElement("p", "20문항이에요. 오늘 보고 싶은 형식을 골라 주세요.", "hint"));
+  quizBody.replaceChildren(makeElement("p", "문제 수를 고르고, 보고 싶은 형식을 눌러 주세요.", "hint"));
+
+  // 문제 수 (VOCA-FR-021)
+  const sizeRow = makeElement("div", "", "size-row");
+  sizeRow.setAttribute("role", "radiogroup");
+  sizeRow.setAttribute("aria-label", "문제 수");
+  for (const size of QUIZ_SIZES) {
+    const button = makeElement("button", `${size}문항`, "size-pick");
+    button.type = "button";
+    button.setAttribute("role", "radio");
+    button.setAttribute("aria-checked", String(size === quizSize));
+    button.addEventListener("click", () => {
+      quizSize = size;
+      sizeRow.querySelectorAll(".size-pick").forEach((item) => item.setAttribute("aria-checked", String(item === button)));
+    });
+    sizeRow.append(button);
+  }
+  quizBody.append(sizeRow);
 
   const grid = makeElement("div", "", "mode-picks");
   QUIZ_MODES.forEach((item, index) => {
@@ -313,7 +333,7 @@ async function startQuiz(mode) {
   try {
     const started = await api((init) => fetch("/api/quiz/start", init), {
       method: "POST",
-      body: { kind: QUIZ_KIND, mode },
+      body: { kind: QUIZ_KIND, mode, size: quizSize },
     });
     quizSession = started.session;
     quizProgress.hidden = false;

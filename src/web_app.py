@@ -26,7 +26,7 @@ import config
 from flask import Flask, abort, flash, g, jsonify, redirect, render_template, request, send_file, session, url_for
 from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
 
-from daily import DAILY_SIZE
+from daily import DAILY_SIZE, QUIZ_SIZE
 from report import ReportError
 from web_service import ServiceError, VocaService, type_accuracy, week_range
 from config import BUNDLED_BOOK_PATH
@@ -580,7 +580,11 @@ def create_app(
         body = request.get_json(silent=True) or {}
         with lock:
             try:
-                return jsonify(current().start_quiz(body.get("kind", "daily"), today(), str(body.get("mode", "mixed"))))
+                try:
+                    size = int(body.get("size", QUIZ_SIZE))
+                except (TypeError, ValueError):
+                    return jsonify({"error": "문제 수는 숫자로 보내 주세요."}), 400
+                return jsonify(current().start_quiz(body.get("kind", "daily"), today(), str(body.get("mode", "mixed")), size))
             except ServiceError as error:
                 return jsonify({"error": str(error)}), 400
 

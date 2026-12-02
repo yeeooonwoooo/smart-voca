@@ -497,3 +497,9 @@ details.danger-zone button { min-height: 38px; padding: 6px 12px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+/* 2026-12-02 - 시험 시작 화면의 문제 수 고르기 (VOCA-FR-021) */
+.size-row { display: flex; gap: 8px; margin: 14px 0 0; }
+.size-pick { min-height: 40px; padding: 8px 18px; font-size: 14px; }
+.size-pick[aria-checked="true"] { background: var(--indigo); border-color: var(--indigo); color: #fff; }
+.size-pick[aria-checked="true"]:hover { background: var(--indigo-press); border-color: var(--indigo-press); color: #fff; }

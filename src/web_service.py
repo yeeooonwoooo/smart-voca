@@ -27,6 +27,7 @@ from word_store import REVIEW_STATUSES, STATUS_REVIEWED, Word, list_words, updat
 KIND_DAILY = "daily"
 KIND_WEEKLY = "weekly"
 KIND_LABELS = {KIND_DAILY: "일일 시험", KIND_WEEKLY: "주간 시험"}
+QUIZ_SIZES = (10, 20, 30)  # 시험 시작 화면에서 고르는 문제 수 (VOCA-FR-021). 기본은 QUIZ_SIZE(20)
 RECENT_RESULT_COUNT = 3
 
 
@@ -152,8 +153,8 @@ class VocaService:
         wrong = wrong_counts(self.db, self.user_id)
         return {word.key: question_weight(seen.get(word.key), wrong.get(word.key, 0), today) for word in words}
 
-    def start_quiz(self, kind: str, today: date, mode: str = QUIZ_MODE_MIXED) -> dict:
-        """시험을 시작한다. mode는 랜덤(mixed) 또는 유형 하나(ko2en, en2ko, ox, blank).
+    def start_quiz(self, kind: str, today: date, mode: str = QUIZ_MODE_MIXED, size: int = QUIZ_SIZE) -> dict:
+        """시험을 시작한다. mode는 랜덤(mixed) 또는 유형 하나(ko2en, en2ko, ox, blank). size는 10·20·30 중 하나 (VOCA-FR-021).
 
         단어는 가중치 무작위로 뽑는다: 안 본 단어·오래된 단어·자주 틀린 단어가 더 자주 나온다 (VOCA-FR-022, ADR-18).
         2026-11-26: 이미 본 시험도 다시 볼 수 있다. 다시 본 회차도 결과·캘린더에 한 회차로 남는다.
@@ -162,24 +163,26 @@ class VocaService:
             raise ServiceError("시험 종류가 올바르지 않습니다.")
         if mode not in QUIZ_MODES:
             raise ServiceError("시험 유형이 올바르지 않습니다.")
+        if size not in QUIZ_SIZES:
+            raise ServiceError(f"문제 수는 {', '.join(str(item) for item in QUIZ_SIZES)}개 중에서 골라 주세요.")
         words, reviewed, by_key, state = self._context()
         todays = self._todays(state, reviewed, by_key, today)
         record = day_record(state, today)
 
         if kind == KIND_DAILY:
-            if len(todays) < QUIZ_SIZE:
-                raise ServiceError(f"오늘 단어가 {QUIZ_SIZE}개보다 적어서 일일 시험을 열 수 없습니다.")
+            if len(todays) < size:
+                raise ServiceError(f"오늘 단어가 {len(todays)}개라서 {size}문항 일일 시험을 열 수 없습니다.")
             pool = todays
         elif kind == KIND_WEEKLY:
             if weekly_due_date(state, today) is None:
                 raise ServiceError("오늘은 주간 시험 날이 아닙니다.")
             pool = weekly_pool(state, by_key, today)
-            if len(pool) < QUIZ_SIZE:
-                raise ServiceError(f"주간 시험 풀의 단어가 {QUIZ_SIZE}개보다 적어서 열 수 없습니다.")
+            if len(pool) < size:
+                raise ServiceError(f"지난 7일 단어가 {len(pool)}개라서 {size}문항 주간 시험을 열 수 없습니다.")
 
         self._save(state)
         try:
-            questions = build_quiz(pool, self.rng, QUIZ_SIZE, QUIZ_MODES[mode], self.word_weights(pool, today))
+            questions = build_quiz(pool, self.rng, size, QUIZ_MODES[mode], self.word_weights(pool, today))
         except QuizError as error:
             raise ServiceError(str(error)) from error
 
@@ -296,7 +299,10 @@ class VocaService:
         sessions = []
         for day_sessions in self._quiz_sessions_by_day(history).values():
             sessions.extend(day_sessions)
-        return sorted(sessions, key=lambda item: (item["date"], item["session"]), reverse=True)
+        # 최신순: 날짜가 늦은 순, 같은 날은 나중에 본 회차가 먼저 (이력은 시간 순서로 들어 있다.
+        # 2026-12-02 수정: 예전에는 같은 날을 세션 ID(무작위) 순으로 정렬해서 순서가 섞였다)
+        sessions.reverse()
+        return sorted(sessions, key=lambda item: item["date"], reverse=True)
 
     def stats(self, today: date) -> dict:
         words, reviewed, by_key, state = self._context()
