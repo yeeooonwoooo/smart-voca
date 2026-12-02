@@ -12,7 +12,7 @@ from helpers import make_book  # noqa: F401  (경로 설정)
 from quiz import (
     QTYPE_BLANK, QTYPE_EN_TO_KO, QTYPE_KO_TO_EN, QTYPE_OX, QTYPES, QUIZ_MODE_MIXED, QUIZ_MODES,
     QuizError, build_quiz, grade, supports_blank,
-    QTYPE_CHOICE_EN_TO_KO, QTYPE_CHOICE_KO_TO_EN, QTYPE_OX_KO_TO_EN, custom_qtypes, question_weight, weighted_order,
+    question_weight, weighted_order,
 )
 from word_store import Word
 
@@ -144,38 +144,11 @@ class GradeTest(unittest.TestCase):
         self.assertIn("예문", str(context.exception))
 
 
-class CustomQuizTest(unittest.TestCase):
-    """직접 설정 시험의 방향·형식, 4지선다, 가중치 출제 (VOCA-FR-021~024, ADR-18, 2026-12-02)."""
+class WeightedQuizTest(unittest.TestCase):
+    """가중치 출제 (VOCA-FR-022, ADR-18, 2026-12-02)."""
 
     def pool(self, count: int = 40) -> list[Word]:
         return [Word(f"w{index:02d}", [f"뜻{index}"], example=f"A w{index:02d} is here.") for index in range(count)]
-
-    def test_direction_and_formats_to_qtypes(self) -> None:
-        self.assertEqual(custom_qtypes("en2ko", ["short", "choice"]), ("en2ko", QTYPE_CHOICE_EN_TO_KO))
-        self.assertEqual(custom_qtypes("ko2en", ["ox"]), (QTYPE_OX_KO_TO_EN,))
-        self.assertEqual(
-            custom_qtypes("mixed", ["choice", "blank"]), (QTYPE_CHOICE_EN_TO_KO, QTYPE_CHOICE_KO_TO_EN, "blank")
-        )
-        with self.assertRaises(QuizError):
-            custom_qtypes("mixed", [])
-        with self.assertRaises(QuizError):
-            custom_qtypes("sideways", ["short"])
-
-    def test_choice_question_has_four_distinct_options_with_answer(self) -> None:
-        questions = build_quiz(self.pool(), random.Random(3), 10, (QTYPE_CHOICE_EN_TO_KO, QTYPE_CHOICE_KO_TO_EN))
-        for question in questions:
-            self.assertEqual(len(question.choices), 4)
-            self.assertEqual(len(set(question.choices)), 4)
-            self.assertIn(question.correct_answer, question.choices)
-            self.assertTrue(grade(question, question.correct_answer))
-            wrong = next(choice for choice in question.choices if choice != question.correct_answer)
-            self.assertFalse(grade(question, wrong))
-
-    def test_ox_korean_to_english(self) -> None:
-        question = build_quiz(self.pool(), random.Random(1), 1, (QTYPE_OX_KO_TO_EN,))[0]
-        self.assertTrue(question.prompt.startswith("뜻"))
-        self.assertTrue(question.hint.startswith("w"))
-        self.assertTrue(grade(question, question.correct_answer.lower()))
 
     def test_question_weight_rule(self) -> None:
         today = date(2026, 12, 2)
@@ -194,6 +167,14 @@ class CustomQuizTest(unittest.TestCase):
         )
         # 같은 확률이면 절반(1500)쯤, 가중치 4배면 훨씬 많아야 한다
         self.assertGreater(heavy, 2300)
+
+    def test_build_quiz_uses_weights(self) -> None:
+        # 가중치가 아주 큰 단어 20개가 있으면 20문항은 거의 그 단어들로 채워진다
+        pool = self.pool(40)
+        weights = {word.key: (50.0 if index < 20 else 1.0) for index, word in enumerate(pool)}
+        questions = build_quiz(pool, random.Random(7), 20, QUIZ_MODES[QUIZ_MODE_MIXED], weights)
+        heavy = sum(1 for question in questions if weights[question.word_key] == 50.0)
+        self.assertGreaterEqual(heavy, 17)
 
 
 if __name__ == "__main__":

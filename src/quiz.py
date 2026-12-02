@@ -3,8 +3,7 @@
 # 2026-11-11 - 스마트보카 - 시험 문항 생성(한→영, 영→한, OX, 빈칸)과 채점 (ADR-05, ADR-06)
 # 2026-11-26 - 유형을 골라서 볼 수 있게 (build_quiz의 qtypes, QUIZ_MODES)
 # 2026-12-02 - 예문 있는 단어가 모자라면 빈칸은 가능한 만큼만, 나머지는 함께 고른 다른 유형으로 채운다 (ADR-17)
-# 2026-12-02 - 4지선다·한→영 OX 유형, 방향×형식 조합(custom_qtypes), 가중치 출제(question_weight, weighted_order)
-#              (VOCA-FR-022 가중치, VOCA-FR-023 방향, VOCA-FR-024 형식, ADR-18)
+# 2026-12-02 - 가중치 출제: 안 본·오래된·자주 틀린 단어가 더 자주 나온다 (question_weight, weighted_order, VOCA-FR-022, ADR-18)
 # 파일 위치: src/quiz.py
 
 from __future__ import annotations
@@ -20,58 +19,28 @@ QTYPE_KO_TO_EN = "ko2en"
 QTYPE_EN_TO_KO = "en2ko"
 QTYPE_OX = "ox"
 QTYPE_BLANK = "blank"
-QTYPE_OX_KO_TO_EN = "ox_ko2en"
-QTYPE_CHOICE_EN_TO_KO = "choice_en2ko"
-QTYPE_CHOICE_KO_TO_EN = "choice_ko2en"
-# 일일·주간 시험의 '랜덤'은 처음부터 있던 4가지를 섞는다
 QTYPES = (QTYPE_KO_TO_EN, QTYPE_EN_TO_KO, QTYPE_OX, QTYPE_BLANK)
-ALL_QTYPES = QTYPES + (QTYPE_OX_KO_TO_EN, QTYPE_CHOICE_EN_TO_KO, QTYPE_CHOICE_KO_TO_EN)
-OX_QTYPES = (QTYPE_OX, QTYPE_OX_KO_TO_EN)
-CHOICE_QTYPES = (QTYPE_CHOICE_EN_TO_KO, QTYPE_CHOICE_KO_TO_EN)
 QTYPE_LABELS = {
     QTYPE_KO_TO_EN: "한→영 (뜻을 보고 영어를 입력)",
     QTYPE_EN_TO_KO: "영→한 (영어를 보고 뜻을 입력)",
     QTYPE_OX: "OX (짝이 맞는지 고르기)",
     QTYPE_BLANK: "빈칸 (예문의 빈칸에 영어를 입력)",
-    QTYPE_OX_KO_TO_EN: "OX 한→영 (뜻과 영어의 짝이 맞는지 고르기)",
-    QTYPE_CHOICE_EN_TO_KO: "4지선다 영→한 (영어에 맞는 뜻 고르기)",
-    QTYPE_CHOICE_KO_TO_EN: "4지선다 한→영 (뜻에 맞는 영어 고르기)",
 }
 QTYPE_SHORT_LABELS = {
     QTYPE_KO_TO_EN: "한→영",
     QTYPE_EN_TO_KO: "영→한",
     QTYPE_OX: "OX",
     QTYPE_BLANK: "빈칸",
-    QTYPE_OX_KO_TO_EN: "OX 한→영",
-    QTYPE_CHOICE_EN_TO_KO: "4지선다 영→한",
-    QTYPE_CHOICE_KO_TO_EN: "4지선다 한→영",
 }
-
-# 직접 설정 시험: 방향 × 형식 → 문항 유형 (VOCA-FR-023, VOCA-FR-024)
-DIRECTION_EN_TO_KO = "en2ko"
-DIRECTION_KO_TO_EN = "ko2en"
-DIRECTION_MIXED = "mixed"
-DIRECTION_LABELS = {DIRECTION_EN_TO_KO: "영→한", DIRECTION_KO_TO_EN: "한→영", DIRECTION_MIXED: "섞기"}
-FORMAT_SHORT = "short"
-FORMAT_CHOICE = "choice"
-FORMAT_OX = "ox"
-FORMAT_BLANK = "blank"
-FORMAT_LABELS = {FORMAT_SHORT: "단답", FORMAT_CHOICE: "4지선다", FORMAT_OX: "OX", FORMAT_BLANK: "빈칸"}
-_FORMAT_QTYPES = {
-    FORMAT_SHORT: {DIRECTION_EN_TO_KO: QTYPE_EN_TO_KO, DIRECTION_KO_TO_EN: QTYPE_KO_TO_EN},
-    FORMAT_CHOICE: {DIRECTION_EN_TO_KO: QTYPE_CHOICE_EN_TO_KO, DIRECTION_KO_TO_EN: QTYPE_CHOICE_KO_TO_EN},
-    FORMAT_OX: {DIRECTION_EN_TO_KO: QTYPE_OX, DIRECTION_KO_TO_EN: QTYPE_OX_KO_TO_EN},
-}
-CHOICE_COUNT = 4
+# 시험 화면에서 고르는 5가지 형식: 4가지 유형을 섞는 랜덤형 + 유형 하나만 보기
+QUIZ_MODE_MIXED = "mixed"
+QUIZ_MODES = {QUIZ_MODE_MIXED: QTYPES, **{qtype: (qtype,) for qtype in QTYPES}}
+QUIZ_MODE_LABELS = {QUIZ_MODE_MIXED: "랜덤 (4가지 섞기)", **QTYPE_SHORT_LABELS}
 # 가중치 출제 (VOCA-FR-022)
 UNSEEN_WEIGHT = 4.0
 STALE_DAYS = 7
 STALE_MAX = 2.0
 WRONG_MAX = 3
-# 시험 화면에서 고르는 5가지 형식: 4가지 유형을 섞는 랜덤형 + 유형 하나만 보기
-QUIZ_MODE_MIXED = "mixed"
-QUIZ_MODES = {QUIZ_MODE_MIXED: QTYPES, **{qtype: (qtype,) for qtype in QTYPES}}
-QUIZ_MODE_LABELS = {QUIZ_MODE_MIXED: "랜덤 (4가지 섞기)", **QTYPE_SHORT_LABELS}
 OX_TRUE = "O"
 OX_FALSE = "X"
 BLANK_TOKEN = "____"
@@ -98,32 +67,11 @@ class Question:
     hint: str
     accepted: list[str] = field(default_factory=list)
     correct_answer: str = ""
-    choices: list[str] = field(default_factory=list)  # 4지선다 보기 (2026-12-02)
 
 
 def supports_blank(word: Word) -> bool:
     """빈칸 문항은 예문 안에 표제어가 그대로 있어야 만들 수 있다."""
     return bool(word.example) and _blank_pattern(word.english).search(word.example) is not None
-
-
-def custom_qtypes(direction: str, formats: list[str]) -> tuple[str, ...]:
-    """직접 설정 시험의 방향과 형식(하나 이상)을 문항 유형 목록으로 바꾼다. 섞기는 두 방향을 모두 넣는다.
-
-    빈칸은 예문에 영어를 써넣는 형식이라 방향과 상관없이 한 가지다.
-    """
-    if direction not in DIRECTION_LABELS:
-        raise QuizError("시험 방향이 올바르지 않습니다.")
-    chosen = [item for item in FORMAT_LABELS if item in formats]
-    if not chosen or len(chosen) != len(set(formats)):
-        raise QuizError("시험 형식을 하나 이상 골라 주세요.")
-    directions = (DIRECTION_EN_TO_KO, DIRECTION_KO_TO_EN) if direction == DIRECTION_MIXED else (direction,)
-    qtypes: list[str] = []
-    for item in chosen:
-        if item == FORMAT_BLANK:
-            qtypes.append(QTYPE_BLANK)
-        else:
-            qtypes.extend(_FORMAT_QTYPES[item][way] for way in directions)
-    return tuple(qtypes)
 
 
 def question_weight(last_seen: date | None, wrong: int, today: date) -> float:
@@ -164,7 +112,7 @@ def build_quiz(
     없으므로 예전처럼 오류를 낸다.
     weights를 주면 단어를 가중치에 비례해 뽑는다 (VOCA-FR-022). 없으면 모두 같은 확률이다.
     """
-    if not qtypes or any(qtype not in ALL_QTYPES for qtype in qtypes):
+    if not qtypes or any(qtype not in QTYPES for qtype in qtypes):
         raise QuizError("시험 유형이 올바르지 않습니다.")
     if len(pool) < size:
         raise QuizError(f"시험 문항을 만들 단어가 부족합니다. (필요 {size}개, 현재 {len(pool)}개)")
@@ -215,9 +163,9 @@ def build_quiz(
 
 
 def grade(question: Question, user_answer: str) -> bool:
-    """정답 판정. 단답형은 공백과 대소문자를 무시하고, OX는 O 또는 X를 기대한다. 4지선다는 고른 보기 글자로 판정한다."""
+    """정답 판정. 단답형은 공백과 대소문자를 무시하고, OX는 O 또는 X를 기대한다."""
     answer = _normalize(user_answer)
-    if question.qtype in OX_QTYPES:
+    if question.qtype == QTYPE_OX:
         return answer.upper() == question.accepted[0]
     return any(answer == _normalize(accepted) for accepted in question.accepted)
 
@@ -259,34 +207,6 @@ def _make_question(qtype: str, word: Word, pool: list[Word], rng: random.Random,
             hint=shown_meaning,
             accepted=[answer],
             correct_answer=answer,
-        )
-    if qtype == QTYPE_OX_KO_TO_EN:
-        # 뜻을 보여 주고, 짝지은 영어가 맞는지 고른다
-        truth = ox_truth or len(pool) < 2
-        shown = word.english if truth else rng.choice([item for item in pool if item.key != word.key]).english
-        answer = OX_TRUE if truth else OX_FALSE
-        return Question(
-            qtype=qtype, word_key=word.key, english=word.english, prompt=word.meaning_text, hint=shown,
-            accepted=[answer], correct_answer=answer,
-        )
-    if qtype in CHOICE_QTYPES:
-        # 정답 하나 + 다른 단어에서 고른 오답 셋. 보기 글자가 겹치지 않게 고른다
-        to_korean = qtype == QTYPE_CHOICE_EN_TO_KO
-        correct = word.meaning_text if to_korean else word.english
-        options = [correct]
-        others = [item for item in pool if item.key != word.key]
-        rng.shuffle(others)
-        for other in others:
-            if len(options) >= CHOICE_COUNT:
-                break
-            text = other.meaning_text if to_korean else other.english
-            if _normalize(text) not in {_normalize(option) for option in options}:
-                options.append(text)
-        rng.shuffle(options)
-        return Question(
-            qtype=qtype, word_key=word.key, english=word.english,
-            prompt=word.english if to_korean else word.meaning_text, hint="",
-            accepted=[correct], correct_answer=correct, choices=options,
         )
     # 빈칸
     blank_example = _blank_pattern(word.english).sub(BLANK_TOKEN, word.example, count=1)
