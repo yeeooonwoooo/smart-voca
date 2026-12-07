@@ -14,6 +14,17 @@
 {% endif %}
 
 <div class="stat-grid">
+  {# 2026-12-07: 학습 며칠째 (VOCA-FR-035 후보). '현재 일차'는 오늘의 단어를 받은 날의 번호, 여기는 첫 공부일부터 센 날짜 #}
+  <div class="stat stat-hero">
+    <div class="stat-label">학습</div>
+    <div class="stat-value">{% if view.learning.since %}{{ view.learning.since }}<small>일째</small>{% else %}<small>시작 전</small>{% endif %}</div>
+    {% if view.learning.start_date %}<div class="stat-label">{{ view.learning.start_date }}부터</div>{% endif %}
+  </div>
+  <div class="stat">
+    <div class="stat-label">연속 학습</div>
+    <div class="stat-value {{ '' if view.learning.streak else 'todo' }}">{{ view.learning.streak }}<small>일</small></div>
+    <div class="stat-label">공부한 날 {{ view.learning.studied }}일</div>
+  </div>
   <div class="stat"><div class="stat-label">현재 일차</div><div class="stat-value">{% if view.current_day %}{{ view.current_day }}<small>일차</small>{% else %}<span class="todo">시작 전</span>{% endif %}</div></div>
   <div class="stat">
     <div class="stat-label">암기한 단어</div>
@@ -30,7 +41,7 @@
     {% if view.next_weekly %}<div class="stat-label">{{ view.next_weekly.date }}</div>{% endif %}
   </div>
 </div>
-<p class="message" style="font-size:13px;margin-top:-4px">암기한 단어: 오늘의 단어에서 '외웠어요'로 표시한 단어 / 출제 대상(검토 완료) 단어 전체.</p>
+<p class="message" style="font-size:13px;margin-top:-4px">학습 며칠째: 첫 공부일부터 오늘까지 날짜로 센 값. 공부한 날·연속 학습: '공부 완료'를 누르거나 시험을 끝까지 푼 날.<br>암기한 단어: 오늘의 단어에서 '외웠어요'로 표시한 단어 / 출제 대상(검토 완료) 단어 전체.</p>
 
 <h2 class="section">회차별 정답률</h2>
 {% if view.session_chart %}

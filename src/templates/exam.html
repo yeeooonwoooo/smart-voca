@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}시험{% endblock %}
+{% block content %}
+{# 2026-12-07 - 시험 고르기: 상단바 '시험' 메뉴. 일일·주간·오답·별표 시험을 지금 볼 수 있는지 한 화면에 보여 준다 #}
+{% set today = view.today %}
+<div class="doc-icon" aria-hidden="true"><svg><use href="#i-check"/></svg></div>
+<h1 class="doc-title">시험</h1>
+<p class="doc-sub">볼 시험을 골라 주세요. 문제 수(10·20·30)와 유형은 다음 화면에서 고를 수 있어요.</p>
+
+<div class="exam-grid">
+  {% if today.daily_ready or today.daily_done %}
+  <a class="exam-card exam-daily" href="/quiz?kind=daily">
+    <h2>일일 시험</h2>
+    <p>오늘의 단어 {{ today.count }}개에서 문제를 내요.</p>
+    <span class="exam-state">{{ '오늘 봤어요 · 다시 보기' if today.daily_done else ('지금 시작하기' if today.study_done else '외운 뒤에 보면 좋아요') }}</span>
+  </a>
+  {% else %}
+  <div class="exam-card exam-daily disabled" aria-disabled="true">
+    <h2>일일 시험</h2>
+    <p>오늘의 단어가 20개보다 적어서 아직 열 수 없어요.</p>
+  </div>
+  {% endif %}
+
+  {% if today.weekly_pending and today.weekly_ready %}
+  <a class="exam-card exam-weekly" href="/quiz?kind=weekly">
+    <h2>주간 시험</h2>
+    <p>지난 7일 동안 본 단어에서 문제를 내요.</p>
+    <span class="exam-state">오늘이 시험 날이에요</span>
+  </a>
+  {% else %}
+  <div class="exam-card exam-weekly disabled" aria-disabled="true">
+    <h2>주간 시험</h2>
+    <p>{% if today.weekly_pending %}지난 7일 단어가 20개보다 적어서 아직 열 수 없어요.{% elif view.next_weekly %}{{ view.next_weekly.date }}에 열려요.{% else %}공부를 시작하면 7일마다 열려요.{% endif %}</p>
+    {% if view.next_weekly and not today.weekly_pending %}<span class="exam-state">D-{{ view.next_weekly.days_left }}</span>{% endif %}
+  </div>
+  {% endif %}
+
+  {% if view.wrong_pool >= view.min %}
+  <a class="exam-card exam-wrong" href="/quiz?kind=wrong">
+    <h2>오답 다시 풀기</h2>
+    <p>{% if view.wrong_unresolved >= view.min %}오답노트에서 아직 못 맞힌 단어 {{ view.wrong_unresolved }}개로 풀어요.{% else %}한 번이라도 틀린 단어 {{ view.wrong_pool }}개로 풀어요.{% endif %}</p>
+    <span class="exam-state">맞히면 오답노트에서 '다시 맞힘'</span>
+  </a>
+  {% else %}
+  <div class="exam-card exam-wrong disabled" aria-disabled="true">
+    <h2>오답 다시 풀기</h2>
+    <p>틀린 단어가 {{ view.min }}개 이상 모이면 열려요. (지금 {{ view.wrong_pool }}개)</p>
+  </div>
+  {% endif %}
+
+  {% if view.starred_pool >= view.min %}
+  <a class="exam-card exam-starred" href="/quiz?kind=starred">
+    <h2>★ 별표 단어 시험</h2>
+    <p>별표한 단어 {{ view.starred_pool }}개로 풀어요.</p>
+    <span class="exam-state">어렵거나 중요한 단어만 집중</span>
+  </a>
+  {% else %}
+  <div class="exam-card exam-starred disabled" aria-disabled="true">
+    <h2>★ 별표 단어 시험</h2>
+    <p>별표한 단어가 {{ view.min }}개 이상이면 열려요. (지금 {{ view.starred_pool }}개)</p>
+  </div>
+  {% endif %}
+</div>
+
+<p class="message" style="margin-top:18px"><a href="/wrong">오답노트</a>에서 틀린 단어를 보고, <a href="/words?view=starred">별표 단어</a>에서 별표한 단어를 볼 수 있어요.</p>
+{% endblock %}

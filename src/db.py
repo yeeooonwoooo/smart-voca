@@ -7,6 +7,7 @@
 # 앱이 시작될 때 Database.init()이 CREATE TABLE IF NOT EXISTS로 테이블을 만들어서, 빈 DB에서도 시작할 수 있다.
 # 2026-12-02 v2 - study_log에 english를 두고 word_id는 단어 삭제 시 NULL로 (단어를 지워도 암기 이력은 남게, VOCA-FR-002)
 # 2026-12-02 v3 - study_day_words.is_review: 그날 단어 중 복습으로 섞은 단어 표시 (VOCA-FR-013)
+# 2026-12-07 v4 - starred_words: 사람마다 별표한 단어 (어렵거나 중요한 단어 따로 보기). 새 테이블이라 CREATE IF NOT EXISTS만으로 올라간다
 
 from __future__ import annotations
 
@@ -15,7 +16,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -111,6 +112,12 @@ CREATE TABLE IF NOT EXISTS settings (
     quiz_mode TEXT NOT NULL DEFAULT 'mixed',
     updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS starred_words (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    word_id INTEGER NOT NULL REFERENCES words(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, word_id)
+);
 CREATE INDEX IF NOT EXISTS idx_quiz_items_user_word ON quiz_items (user_id, word_id);
 CREATE INDEX IF NOT EXISTS idx_quiz_sessions_user_day ON quiz_sessions (user_id, day);
 CREATE INDEX IF NOT EXISTS idx_study_log_user_day ON study_log (user_id, day);
@@ -118,7 +125,7 @@ CREATE INDEX IF NOT EXISTS idx_study_log_user_day ON study_log (user_id, day);
 
 TABLES = (
     "users", "words", "study_progress", "study_cycle", "study_days",
-    "study_day_words", "study_log", "quiz_sessions", "quiz_items", "settings",
+    "study_day_words", "study_log", "quiz_sessions", "quiz_items", "settings", "starred_words",
 )
 
 

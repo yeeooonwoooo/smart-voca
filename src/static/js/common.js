@@ -2,6 +2,7 @@
 // 2026-11-26 - 폭죽(burstConfetti)과 오늘 할 일 완료 축하 문구(showTodayDone) 추가
 // 2026-12-02 - api()가 주소 대신 요청 함수를 받도록 변경. 서버 앞단 nginx가 fetch("/... 글자만
 //              앱 경로(/2026/voca-학번/)로 바꿔 주므로, 각 화면에서 fetch("/api/...")를 문자열로 직접 쓴다 (VOCA-NFR-005)
+// 2026-12-07 - 별표 버튼(.star[data-star]) 공통 동작: 어느 화면에서 눌러도 /api/star로 저장하고 같은 단어의 별을 모두 맞춘다
 // 파일 위치: src/static/js/common.js
 
 // JSON API를 호출한다. 실패하면 서버가 보낸 error 메시지로 Error를 던진다.
@@ -152,4 +153,59 @@ function showTodayDone(dateKey, { celebrate = false } = {}) {
     burstConfetti({ x: window.innerWidth * 0.25, y: bottom, count: 90, power: 1.5 });
     burstConfetti({ x: window.innerWidth * 0.75, y: bottom, count: 90, power: 1.5 });
   }
+}
+
+// --- 별표 (어렵거나 중요한 단어) ---
+// <button class="star" data-star="영단어" aria-pressed="true|false"> 를 누르면 저장한다.
+// 화면을 먼저 바꾸고 서버에 저장하며, 실패하면 되돌린다. 바뀌면 "starchange" 이벤트를 보내서
+// 낱말카드처럼 화면을 직접 그리는 스크립트도 따라 바꿀 수 있게 한다.
+function makeStarButton(english, starred) {
+  const button = makeElement("button", "", "star");
+  button.type = "button";
+  button.dataset.star = english;
+  syncStarButton(button, starred);
+  return button;
+}
+
+function syncStarButton(button, starred) {
+  button.setAttribute("aria-pressed", String(starred));
+  const label = `${button.dataset.star} ${starred ? "별표 빼기" : "별표 하기"}`;
+  button.setAttribute("aria-label", label);
+  button.title = starred ? "별표한 단어예요 (누르면 빼요)" : "어렵거나 중요한 단어에 별표";
+}
+
+function setStarEverywhere(english, starred) {
+  const key = english.toLowerCase();
+  for (const button of document.querySelectorAll(".star[data-star]")) {
+    if (button.dataset.star.toLowerCase() === key) syncStarButton(button, starred);
+  }
+  document.dispatchEvent(new CustomEvent("starchange", { detail: { english, starred } }));
+}
+
+async function toggleStar(button) {
+  const english = button.dataset.star;
+  const starred = button.getAttribute("aria-pressed") !== "true";
+  setStarEverywhere(english, starred);
+  button.classList.remove("pop");
+  void button.offsetWidth; // 애니메이션을 다시 시작하려고 한 번 읽는다
+  if (starred) button.classList.add("pop");
+  try {
+    const result = await api((init) => fetch("/api/star", init), { method: "POST", body: { english, starred } });
+    for (const counter of document.querySelectorAll("[data-star-count]")) counter.textContent = String(result.count);
+  } catch (error) {
+    setStarEverywhere(english, !starred);
+    window.alert(`별표를 저장하지 못했어요: ${error.message}`);
+  }
+}
+
+document.addEventListener("click", (event) => {
+  const button = event.target.closest(".star[data-star]");
+  if (!button) return;
+  event.preventDefault();
+  event.stopPropagation();
+  toggleStar(button);
+});
+
+for (const button of document.querySelectorAll(".star[data-star]")) {
+  syncStarButton(button, button.getAttribute("aria-pressed") === "true");
 }

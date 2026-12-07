@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 # 2026-12-02 - 스마트보카 - 학습 진척 통계를 DB 이력에서 SQL로 계산 (VOCA-FR-031~034)
+# 2026-12-07 - 학습 며칠째·연속 학습일(learning_days), 오답노트 목록(wrong_note) 추가
 # 파일 위치: src/stats_store.py
 #
 # 화면에 값을 직접 쓰지 않고 study_days, study_day_words, quiz_sessions, quiz_items 테이블에서 계산한다 (VOCA-FR-034).
 # 시험 통계는 끝까지 푼 회차(finished_at)만 센다.
 
 from __future__ import annotations
+
+from datetime import date, timedelta
 
 from db import Database
 
@@ -18,6 +21,40 @@ def current_day_number(db: Database, user_id: int) -> int | None:
     """지금까지 공부한 마지막 일차 (VOCA-FR-031). 공부한 날이 없으면 None."""
     with db.connect() as conn:
         return conn.execute("SELECT MAX(day_number) FROM study_days WHERE user_id = ?", (user_id,)).fetchone()[0]
+
+
+def learning_days(db: Database, user_id: int, today: date) -> dict:
+    """학습 며칠째인지와 연속 학습일 (VOCA-FR-035 후보).
+
+    - since: 첫 공부일(study_progress.start_date)부터 오늘까지 며칠째인지 (첫날이 1일째). 시작 전이면 None.
+    - studied: 실제로 공부한 날 수. '공부 완료'를 눌렀거나 시험을 끝까지 푼 날만 센다.
+    - streak: 오늘(아직 안 했으면 어제)부터 거꾸로 하루도 빠짐없이 공부한 날 수.
+    '현재 일차'(오늘의 단어를 받은 날 번호)와 달리 쉬는 날도 날짜로 센다.
+    """
+    with db.connect() as conn:
+        row = conn.execute("SELECT start_date FROM study_progress WHERE user_id = ?", (user_id,)).fetchone()
+        active = {
+            item[0]
+            for item in conn.execute(
+                "SELECT day FROM study_days WHERE user_id = ? AND study_done = 1"
+                " UNION SELECT day FROM quiz_sessions WHERE user_id = ? AND finished_at IS NOT NULL",
+                (user_id, user_id),
+            )
+        }
+    start = date.fromisoformat(row["start_date"]) if row and row["start_date"] else None
+    since = (today - start).days + 1 if start and start <= today else None
+    cursor = today if today.isoformat() in active else today - timedelta(days=1)
+    streak = 0
+    while cursor.isoformat() in active:
+        streak += 1
+        cursor -= timedelta(days=1)
+    return {
+        "since": since,
+        "start_date": start.isoformat() if start else None,
+        "studied": len(active),
+        "streak": streak,
+        "today_done": today.isoformat() in active,
+    }
 
 
 def memorized_progress(db: Database, user_id: int) -> dict:
@@ -89,6 +126,39 @@ def top_wrong_words(db: Database, user_id: int, limit: int = 10) -> list[dict]:
          "rate": round((row["attempts"] - row["wrong"]) * 100 / row["attempts"])}
         for row in rows
     ]
+
+
+def wrong_note(db: Database, user_id: int) -> list[dict]:
+    """오답노트: 시험에서 한 번이라도 틀린 단어 (VOCA-FR-074 후보). 끝까지 푼 시험만, 지금 단어장에 있는 단어만.
+
+    단어마다 틀린 횟수, 푼 횟수, 마지막으로 틀린 날, 가장 최근 결과(맞혔는지)를 돌려준다.
+    resolved는 가장 최근에 다시 나왔을 때 맞힌 단어다. 오답 다시 풀기는 아직 못 맞힌 단어를 먼저 낸다.
+    정렬: 아직 못 맞힌 단어 먼저, 그다음 마지막으로 틀린 날이 늦은 순, 틀린 횟수가 많은 순.
+    """
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT w.english, w.english_key, w.meanings, w.review_status,"
+            " SUM(1 - i.is_correct) AS wrong, COUNT(*) AS attempts,"
+            " MAX(CASE WHEN i.is_correct = 0 THEN s.day END) AS last_wrong,"
+            " (SELECT i2.is_correct FROM quiz_items i2 JOIN quiz_sessions s2 ON s2.id = i2.session_id"
+            "   WHERE i2.user_id = i.user_id AND i2.word_id = w.id AND s2.finished_at IS NOT NULL"
+            "   ORDER BY i2.answered_at DESC, i2.id DESC LIMIT 1) AS last_correct"
+            " FROM quiz_items i JOIN quiz_sessions s ON s.id = i.session_id JOIN words w ON w.id = i.word_id"
+            " WHERE i.user_id = ? AND s.finished_at IS NOT NULL"
+            " GROUP BY w.id HAVING wrong > 0",
+            (user_id,),
+        ).fetchall()
+    note = [
+        {"english": row["english"], "key": row["english_key"],
+         "meaning": ", ".join(part for part in row["meanings"].split("/") if part),
+         "reviewed": row["review_status"] == REVIEWED,
+         "wrong": row["wrong"], "attempts": row["attempts"], "last_wrong": row["last_wrong"],
+         "resolved": bool(row["last_correct"])}
+        for row in rows
+    ]
+    note.sort(key=lambda item: (item["resolved"], -date.fromisoformat(item["last_wrong"]).toordinal(), -item["wrong"],
+                               item["english"].casefold()))
+    return note
 
 
 def leaderboard(db: Database, viewer_id: int) -> list[dict]:

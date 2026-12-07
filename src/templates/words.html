@@ -1,38 +1,52 @@
 {% extends "base.html" %}
-{% block title %}단어장{% endblock %}
+{% block title %}{{ '별표 단어' if view == 'starred' else '기출 단어장' }}{% endblock %}
 {% block content %}
 {# 2026-12-02 - 모든 사용자용 단어장 찾아보기 (조회·검색 전용, VOCA-FR-002·004). 고치기는 관리자 단어장 관리에서 #}
-<div class="doc-icon" aria-hidden="true"><svg><use href="#i-book"/></svg></div>
-<h1 class="doc-title">단어장</h1>
-<p class="message">오늘의 단어와 시험에 나오는 단어 {{ all_count }}개예요. 영어나 뜻으로 찾을 수 있어요.</p>
+{# 2026-12-07 - 이름을 '기출 단어장'으로 바꾸고, 별표 버튼과 '별표 단어' 탭을 더했다 (VOCA-FR-071·072 후보) #}
+{% set base = '/words?view=starred' if view == 'starred' else '/words?view=all' %}
+<div class="doc-icon" aria-hidden="true"><svg><use href="#{{ 'i-star' if view == 'starred' else 'i-book' }}"/></svg></div>
+<h1 class="doc-title">기출 단어장</h1>
+<p class="message">시험에 자주 나오는 주요 영단어 {{ all_count }}개예요. 어렵거나 중요한 단어는 ☆를 눌러 별표해 두고 따로 모아 볼 수 있어요.</p>
+
+<nav class="tabs" aria-label="단어 고르기">
+  <a href="/words" class="{{ 'active' if view == 'all' }}" {{ 'aria-current=page' if view == 'all' }}>전체 <span class="count">{{ all_count }}</span></a>
+  <a href="/words?view=starred" class="{{ 'active' if view == 'starred' }}" {{ 'aria-current=page' if view == 'starred' }}>★ 별표 단어 <span class="count" data-star-count>{{ starred_count }}</span></a>
+</nav>
 
 <form class="toolbar-row" method="get" action="/words">
-  <input type="search" name="q" value="{{ query }}" placeholder="영어나 뜻으로 찾기" aria-label="단어 찾기" autofocus>
+  <input type="hidden" name="view" value="{{ view }}">
+  <input type="search" name="q" value="{{ query }}" placeholder="영어나 뜻으로 찾기" aria-label="단어 찾기" {{ 'autofocus' if view == 'all' }}>
   <button type="submit">찾기</button>
-  {% if query %}<a class="button ghost" href="/words">전체 보기</a>{% endif %}
+  {% if query %}<a class="button ghost" href="{{ base }}">전체 보기</a>{% endif %}
+  {% if view == 'starred' and starred_count %}<span class="grow"></span><a class="button primary" href="/quiz?kind=starred">별표 단어로 시험 보기</a>{% endif %}
 </form>
 
-<p class="message" style="font-size:14px;margin-bottom:6px">{{ total }}개{% if query %} 찾음{% endif %}</p>
+{% if view == 'starred' and not starred_count %}
+<div class="callout blue"><svg aria-hidden="true"><use href="#i-star"/></svg><div class="grow"><strong>아직 별표한 단어가 없어요</strong><p>단어 옆의 ☆를 누르면 여기에 모여요. 오늘의 단어, 낱말카드, 오답노트에서도 별표할 수 있어요.</p></div><a class="button" href="/words">전체 단어 보기</a></div>
+{% else %}
+<p class="message" style="font-size:14px;margin-bottom:6px">{{ total }}개{% if query %} 찾음{% endif %}{% if view == 'starred' %} · 최근에 별표한 순서{% endif %}</p>
 <div class="table-wrap">
 <table class="wide">
-  <tr><th>영어</th><th>뜻</th><th>발음</th><th>예문</th></tr>
+  <tr><th class="star-cell"><span class="sr-only">별표</span></th><th>영어</th><th>뜻</th><th>발음</th><th>예문</th></tr>
   {% for word in words %}
   <tr>
+    <td class="star-cell"><button type="button" class="star" data-star="{{ word.english }}" aria-pressed="{{ 'true' if word.key in starred else 'false' }}" aria-label="{{ word.english }} 별표"></button></td>
     <td class="en" lang="en">{{ word.english }}</td>
     <td>{{ word.meaning_text }}</td>
     <td class="message" style="font-family:var(--font-ipa);font-size:13px">{{ word.pronunciation or '-' }}</td>
     <td class="message" lang="en" style="font-size:14px">{{ word.example or '-' }}</td>
   </tr>
   {% else %}
-  <tr><td colspan="4" class="message">찾는 단어가 없어요.</td></tr>
+  <tr><td colspan="5" class="message">찾는 단어가 없어요.</td></tr>
   {% endfor %}
 </table>
 </div>
+{% endif %}
 {% if pages > 1 %}
 <nav class="pager" aria-label="쪽 이동">
-  {% if page > 1 %}<a class="button ghost" href="/words?q={{ query | urlencode }}&page={{ page - 1 }}">‹ 이전</a>{% endif %}
+  {% if page > 1 %}<a class="button ghost" href="{{ base }}&q={{ query | urlencode }}&page={{ page - 1 }}">‹ 이전</a>{% endif %}
   <span>{{ page }} / {{ pages }}</span>
-  {% if page < pages %}<a class="button ghost" href="/words?q={{ query | urlencode }}&page={{ page + 1 }}">다음 ›</a>{% endif %}
+  {% if page < pages %}<a class="button ghost" href="{{ base }}&q={{ query | urlencode }}&page={{ page + 1 }}">다음 ›</a>{% endif %}
 </nav>
 {% endif %}
 {% endblock %}

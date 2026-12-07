@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}오답노트{% endblock %}
+{% block content %}
+{# 2026-12-07 - 오답노트 (VOCA-FR-074·075 후보): 끝까지 푼 시험에서 틀린 단어를 모아 보고, 다시 풀고, 별표를 단다 #}
+<div class="doc-icon" aria-hidden="true"><svg><use href="#i-note"/></svg></div>
+<h1 class="doc-title">오답노트</h1>
+<p class="doc-sub">시험에서 틀린 단어를 모았어요. 다시 풀어서 맞히면 '다시 맞힘'으로 바뀌어요.</p>
+
+{% if total %}
+<div class="callout blue">
+  <svg aria-hidden="true"><use href="#i-check"/></svg>
+  <div class="grow">
+    <strong>아직 못 맞힌 단어 {{ unresolved }}개</strong>
+    {% if exam.wrong_pool >= exam.min %}
+    <p>{% if unresolved >= exam.min %}아직 못 맞힌 단어로{% else %}한 번이라도 틀린 단어 {{ exam.wrong_pool }}개로{% endif %} 오답 시험을 볼 수 있어요.</p>
+    {% else %}
+    <p>틀린 단어가 {{ exam.min }}개 이상 모이면 오답 시험을 볼 수 있어요.</p>
+    {% endif %}
+  </div>
+  {% if exam.wrong_pool >= exam.min %}<a class="button primary" href="/quiz?kind=wrong">오답 다시 풀기</a>{% endif %}
+</div>
+
+<nav class="tabs" aria-label="오답 고르기">
+  <a href="/wrong" class="{{ 'active' if show == 'all' }}" {{ 'aria-current=page' if show == 'all' }}>전체 <span class="count">{{ total }}</span></a>
+  <a href="/wrong?show=unresolved" class="{{ 'active' if show == 'unresolved' }}" {{ 'aria-current=page' if show == 'unresolved' }}>아직 못 맞힌 단어 <span class="count">{{ unresolved }}</span></a>
+</nav>
+
+<div class="head-actions">
+  <label class="toggle"><input type="checkbox" id="hide-meaning"> 뜻 가리기</label>
+  <span class="grow"></span>
+  <a class="button ghost" href="/words?view=starred">★ 별표 단어 보기</a>
+</div>
+
+{% if note %}
+<div class="table-wrap">
+<table class="wide" id="wrong-table">
+  <tr><th class="star-cell"><span class="sr-only">별표</span></th><th>영어</th><th>뜻</th><th>틀린 횟수</th><th>마지막으로 틀린 날</th><th>최근 결과</th></tr>
+  {% for item in note %}
+  <tr>
+    <td class="star-cell"><button type="button" class="star" data-star="{{ item.english }}" aria-pressed="{{ 'true' if item.starred else 'false' }}" aria-label="{{ item.english }} 별표"></button></td>
+    <td class="en" lang="en">{{ item.english }}</td>
+    <td class="meaning" tabindex="0">{{ item.meaning or '-' }}</td>
+    <td class="num">{{ item.wrong }} / {{ item.attempts }}회</td>
+    <td class="num"><a href="/calendar/{{ item.last_wrong }}">{{ item.last_wrong }}</a></td>
+    <td>{% if item.resolved %}<span class="tag green">다시 맞힘</span>{% else %}<span class="tag red">아직 틀림</span>{% endif %}</td>
+  </tr>
+  {% endfor %}
+</table>
+</div>
+{% else %}
+<p class="message">아직 못 맞힌 단어가 없어요. 모두 다시 맞혔어요!</p>
+{% endif %}
+
+{% else %}
+<div class="callout blue"><svg aria-hidden="true"><use href="#i-info"/></svg><div class="grow"><strong>아직 틀린 단어가 없어요</strong><p>시험을 끝까지 풀면 틀린 단어가 여기에 모여요.</p></div><a class="button primary" href="/exam">시험 보러 가기</a></div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+  // 뜻 가리기: 뜻 칸을 가렸다가, 누르면 그 칸만 보여 준다 (스스로 떠올려 보기)
+  const hideToggle = document.getElementById("hide-meaning");
+  const wrongTable = document.getElementById("wrong-table");
+  if (hideToggle && wrongTable) {
+    hideToggle.addEventListener("change", () => {
+      wrongTable.classList.toggle("hide-meaning-table", hideToggle.checked);
+      wrongTable.querySelectorAll(".meaning.reveal").forEach((cell) => cell.classList.remove("reveal"));
+    });
+    wrongTable.addEventListener("click", (event) => {
+      const cell = event.target.closest(".meaning");
+      if (cell && wrongTable.classList.contains("hide-meaning-table")) cell.classList.toggle("reveal");
+    });
+  }
+</script>
+{% endblock %}

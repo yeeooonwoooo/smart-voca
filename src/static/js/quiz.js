@@ -2,6 +2,7 @@
 // 2026-11-26 - 정답이면 폭죽, 시험으로 오늘 할 일을 다 끝내면 축하 문구
 // 2026-11-26 - 시작 전에 유형 고르기(랜덤 + 4가지), 결과 화면에서 다시 보기
 // 2026-12-02 - 시작 화면에서 문제 수(10·20·30) 고르기 (VOCA-FR-021)
+// 2026-12-07 - 오답·별표 시험: 단어 수(QUIZ_DEFAULTS.max)보다 많은 문제 수는 막고, 10개보다 적으면 '전체 N문항' 하나만 둔다
 // 파일 위치: src/static/js/quiz.js
 
 const quizTitle = document.getElementById("quiz-title");
@@ -19,6 +20,18 @@ const QUIZ_SIZES = [10, 20, 30]; // 서버(web_service.QUIZ_SIZES)와 같다
 // 처음 고른 상태는 내 설정의 기본값 (VOCA-FR-062). 다시 볼 때는 직전에 고른 값
 let lastMode = (typeof QUIZ_DEFAULTS !== "undefined" && QUIZ_DEFAULTS.mode) || "mixed";
 let quizSize = typeof QUIZ_DEFAULTS !== "undefined" && QUIZ_SIZES.includes(QUIZ_DEFAULTS.size) ? QUIZ_DEFAULTS.size : 20;
+// 오답·별표 시험은 낼 수 있는 단어 수가 정해져 있다 (일일·주간 시험은 null)
+const POOL_MAX = typeof QUIZ_DEFAULTS !== "undefined" && Number.isInteger(QUIZ_DEFAULTS.max) ? QUIZ_DEFAULTS.max : null;
+function sizeChoices() {
+  if (POOL_MAX === null) return QUIZ_SIZES.map((size) => ({ size, label: `${size}문항` }));
+  const fit = QUIZ_SIZES.filter((size) => size <= POOL_MAX).map((size) => ({ size, label: `${size}문항` }));
+  if (!fit.length || (POOL_MAX < 30 && !QUIZ_SIZES.includes(POOL_MAX))) fit.push({ size: POOL_MAX, label: `전체 ${POOL_MAX}문항` });
+  return fit;
+}
+// 서버는 오답·별표 시험의 문제 수를 10·20·30 중 하나로 받고, 단어가 적으면 있는 만큼만 낸다
+function requestSize(size) {
+  return QUIZ_SIZES.includes(size) ? size : QUIZ_SIZES.find((item) => item >= size) || QUIZ_SIZES[0];
+}
 
 // 시험 시작 전에 고르는 5가지 형식. mode 값은 서버(quiz.py의 QUIZ_MODES)와 같다.
 const QUIZ_MODES = [
@@ -169,8 +182,10 @@ function renderModePicker() {
   const sizeRow = makeElement("div", "", "size-row");
   sizeRow.setAttribute("role", "radiogroup");
   sizeRow.setAttribute("aria-label", "문제 수");
-  for (const size of QUIZ_SIZES) {
-    const button = makeElement("button", `${size}문항`, "size-pick");
+  const choices = sizeChoices();
+  if (!choices.some((item) => item.size === quizSize)) quizSize = choices[choices.length - 1].size;
+  for (const { size, label } of choices) {
+    const button = makeElement("button", label, "size-pick");
     button.type = "button";
     button.setAttribute("role", "radio");
     button.setAttribute("aria-checked", String(size === quizSize));
@@ -260,6 +275,13 @@ function renderSummary(summary) {
   home.href = "/";
   const calendar = makeElement("a", "캘린더에서 보기", "button primary");
   calendar.href = "/calendar";
+  if (summary.kind === "wrong") {
+    calendar.textContent = "오답노트 보기";
+    calendar.href = "/wrong";
+  } else if (summary.kind === "starred") {
+    calendar.textContent = "별표 단어 보기";
+    calendar.href = "/words?view=starred";
+  }
   actions.append(home, calendar);
   head.append(actions);
 
@@ -281,7 +303,7 @@ function renderSummary(summary) {
       const wordHead = makeElement("div", "", "word-head");
       const en = makeElement("span", item.english, "word-en");
       en.lang = "en";
-      wordHead.append(en);
+      wordHead.append(en, makeStarButton(item.english, Boolean(item.starred)));
       const body = makeElement("div", "", "word-body");
       body.append(makeElement("div", item.meaning, "word-meta"));
       const mine = makeElement("div", "내 답: ", "message");
@@ -334,7 +356,7 @@ async function startQuiz(mode) {
   try {
     const started = await api((init) => fetch("/api/quiz/start", init), {
       method: "POST",
-      body: { kind: QUIZ_KIND, mode, size: quizSize },
+      body: { kind: QUIZ_KIND, mode, size: requestSize(quizSize) },
     });
     quizSession = started.session;
     quizProgress.hidden = false;

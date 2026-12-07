@@ -46,6 +46,7 @@
   <li class="word-item {{ 'known' if word.known else '' }}">
     <div class="word-head">
       <span class="word-en" lang="en">{{ word.english }}</span>
+      <button type="button" class="star" data-star="{{ word.english }}" aria-pressed="{{ 'true' if word.starred else 'false' }}" aria-label="{{ word.english }} 별표"></button>
       {% if word.pronunciation %}<span class="word-pron">{{ word.pronunciation }}</span>{% endif %}
     </div>
     <div class="word-body">

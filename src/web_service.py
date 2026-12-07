@@ -3,6 +3,7 @@
 # 2026-11-11 - 스마트보카 - 웹 화면이 쓰는 업무 로직 (오늘의 단어, 공부 완료, 일일·주간 시험, 캘린더, 결과, 현황, 보고서)
 # 2026-12-02 - 저장소를 파일에서 SQLite로 전환. 사용자 한 명 = (db, user_id). 진행 중인 시험은 quiz_sessions 테이블에 둔다
 #              (VOCA-NFR-002, VOCA-FR-014, VOCA-FR-026, ADR-11 재검토)
+# 2026-12-07 - 별표 단어, 오답노트, 오답·별표 시험, 시험 고르기 화면, 학습 며칠째 (VOCA-FR-035, 071~075 후보)
 # 파일 위치: src/web_service.py
 
 from __future__ import annotations
@@ -23,12 +24,19 @@ from quiz_store import StaleAnswerError, create_session, load_session, record_an
 from report import build_report
 from settings_store import get_settings, review_count
 from charts import rate_line
-from stats_store import current_day_number, daily_trend, memorized_progress, session_trend, top_wrong_words
+from star_store import StarError, set_star, starred_keys, starred_order
+from stats_store import (
+    current_day_number, daily_trend, learning_days, memorized_progress, session_trend, top_wrong_words, wrong_note,
+)
 from word_store import REVIEW_STATUSES, STATUS_REVIEWED, Word, list_words, update_review_status
 
 KIND_DAILY = "daily"
 KIND_WEEKLY = "weekly"
-KIND_LABELS = {KIND_DAILY: "일일 시험", KIND_WEEKLY: "주간 시험"}
+KIND_WRONG = "wrong"      # 오답 다시 풀기: 오답노트의 단어로 보는 시험
+KIND_STARRED = "starred"  # 별표 단어 시험: 별표한 단어로 보는 시험
+KIND_LABELS = {KIND_DAILY: "일일 시험", KIND_WEEKLY: "주간 시험", KIND_WRONG: "오답 시험", KIND_STARRED: "별표 시험"}
+# 오답·별표 시험은 단어 수가 사람마다 달라서, 고른 문제 수보다 적으면 있는 만큼만 낸다. 4유형을 한 번씩은 낼 수 있게 최소 4개
+EXTRA_QUIZ_MIN = 4
 QUIZ_SIZES = (10, 20, 30)  # 시험 시작 화면에서 고르는 문제 수 (VOCA-FR-021). 기본은 QUIZ_SIZE(20)
 RECENT_RESULT_COUNT = 3
 
@@ -90,6 +98,7 @@ class VocaService:
         record = get_day(state, today) or {"words": [], "study_done": False, "quiz_done": []}
         known = set(record.get("known", []))
         review = set(record.get("review", []))
+        starred = starred_keys(self.db, self.user_id)
         weekly_today = weekly_due_date(state, today)
         weekly_pending = weekly_today is not None and KIND_WEEKLY not in record["quiz_done"]
         message = ""
@@ -100,7 +109,10 @@ class VocaService:
         return {
             "date": today.isoformat(),
             "day_number": day_number_for(state, today) if todays else None,
-            "words": [dict(word_payload(word), known=word.key in known, review=word.key in review) for word in todays],
+            "words": [
+                dict(word_payload(word), known=word.key in known, review=word.key in review, starred=word.key in starred)
+                for word in todays
+            ],
             "known_count": sum(1 for word in todays if word.key in known),
             "count": len(todays),
             "review_count": sum(1 for word in todays if word.key in review),
@@ -181,6 +193,13 @@ class VocaService:
             pool = weekly_pool(state, by_key, today)
             if len(pool) < size:
                 raise ServiceError(f"지난 7일 단어가 {len(pool)}개라서 {size}문항 주간 시험을 열 수 없습니다.")
+        else:
+            # 오답·별표 시험: 고른 문제 수보다 단어가 적으면 있는 만큼만 낸다 (EXTRA_QUIZ_MIN개 이상일 때)
+            pool = self.wrong_pool(by_key) if kind == KIND_WRONG else self.starred_pool(by_key)
+            if len(pool) < EXTRA_QUIZ_MIN:
+                what = "오답노트에 아직 못 맞힌 단어" if kind == KIND_WRONG else "시험에 낼 수 있는 별표 단어"
+                raise ServiceError(f"{what}가 {len(pool)}개예요. {EXTRA_QUIZ_MIN}개 이상이면 시험을 볼 수 있어요.")
+            size = min(size, len(pool))
 
         self._save(state)
         try:
@@ -230,6 +249,7 @@ class VocaService:
             return result
 
         all_done = not was_done and self._day_all_done(session["date"])
+        starred = self.starred_keys()
         result["finished"] = True
         result["summary"] = {
             "date": session["date"].isoformat(),
@@ -241,7 +261,8 @@ class VocaService:
             "mode_label": QUIZ_MODE_LABELS.get(session["mode"], session["mode"]),
             "total": len(questions),
             "correct": len(questions) - len(session["wrong"]),
-            "wrong": session["wrong"],
+            # 틀린 단어 옆에 별표 버튼을 그리려고 지금 별표 상태를 붙인다
+            "wrong": [dict(item, starred=item["english"].casefold() in starred) for item in session["wrong"]],
         }
         return result
 
@@ -252,6 +273,70 @@ class VocaService:
 
     def _weekly_pool_size(self, state: dict, by_key: dict[str, Word], today: date) -> int:
         return len(weekly_pool(state, by_key, today))
+
+    # --- 별표 단어와 오답노트 ---
+
+    def starred_keys(self) -> set[str]:
+        return starred_keys(self.db, self.user_id)
+
+    def set_star(self, english: str, starred: bool) -> dict:
+        """별표를 달거나 뗀다 (VOCA-FR-071 후보). 단어장에 있는 단어면 어느 화면에서든 달 수 있다."""
+        try:
+            count = set_star(self.db, self.user_id, english, starred)
+        except StarError as error:
+            raise ServiceError(str(error)) from error
+        return {"english": english, "starred": starred, "count": count}
+
+    def starred_words(self) -> list[Word]:
+        """별표한 단어를 최근에 단 순서대로 (별표 단어장, VOCA-FR-072 후보)."""
+        by_key = {word.key: word for word in self.load_words()}
+        return [by_key[key] for key in starred_order(self.db, self.user_id) if key in by_key]
+
+    def starred_pool(self, by_key: dict[str, Word]) -> list[Word]:
+        """별표 시험에 낼 단어: 별표한 단어 중 출제 대상(검토 완료)인 단어."""
+        return [by_key[key] for key in starred_order(self.db, self.user_id) if key in by_key and by_key[key].is_reviewed]
+
+    def wrong_note(self) -> list[dict]:
+        """오답노트 목록 (VOCA-FR-074 후보). 별표 여부를 붙여 준다."""
+        starred = self.starred_keys()
+        return [dict(item, starred=item["key"] in starred) for item in wrong_note(self.db, self.user_id)]
+
+    def wrong_pool(self, by_key: dict[str, Word]) -> list[Word]:
+        """오답 다시 풀기에 낼 단어 (VOCA-FR-075 후보).
+
+        아직 못 맞힌 단어(가장 최근에 틀린 단어)를 낸다. 다시 풀어 맞히면 다음부터 빠진다.
+        아직 못 맞힌 단어가 EXTRA_QUIZ_MIN개보다 적으면 한 번이라도 틀린 단어 전체에서 낸다.
+        """
+        note = [item for item in wrong_note(self.db, self.user_id) if item["key"] in by_key and item["reviewed"]]
+        unresolved = [by_key[item["key"]] for item in note if not item["resolved"]]
+        if len(unresolved) >= EXTRA_QUIZ_MIN:
+            return unresolved
+        return [by_key[item["key"]] for item in note]
+
+    def exam_view(self, today: date) -> dict:
+        """시험 고르기 화면: 일일·주간·오답·별표 시험을 지금 볼 수 있는지 한 번에 보여 준다."""
+        view = self.today_view(today)
+        state = self._state()
+        by_key = {word.key: word for word in self.load_words()}
+        next_date = next_weekly_date(state, today)
+        note = wrong_note(self.db, self.user_id)
+        return {
+            "today": view,
+            "next_weekly": None if next_date is None else {"date": next_date.isoformat(), "days_left": (next_date - today).days},
+            "wrong_total": len(note),
+            "wrong_unresolved": sum(1 for item in note if not item["resolved"]),
+            "wrong_pool": len(self.wrong_pool(by_key)),
+            "starred_total": len(starred_order(self.db, self.user_id)),
+            "starred_pool": len(self.starred_pool(by_key)),
+            "min": EXTRA_QUIZ_MIN,
+        }
+
+    def extra_pool_size(self, kind: str) -> int | None:
+        """오답·별표 시험 화면에서 문제 수 버튼을 고를 때 쓰는 단어 수. 일일·주간 시험은 None."""
+        if kind not in (KIND_WRONG, KIND_STARRED):
+            return None
+        by_key = {word.key: word for word in self.load_words()}
+        return len(self.wrong_pool(by_key) if kind == KIND_WRONG else self.starred_pool(by_key))
 
     # --- 캘린더와 날짜 상세 ---
 
@@ -285,11 +370,15 @@ class VocaService:
         review = set(record.get("review", [])) if record else set()
         history = self._history()
         sessions = self._quiz_sessions_by_day(history).get(day.isoformat(), [])
+        starred = starred_keys(self.db, self.user_id)
         return {
             "date": day.isoformat(),
             "study_done": bool(record and record["study_done"]),
             "day_number": record.get("day_number") if record else None,
-            "words": [dict(word_payload(word), known=word.key in known, review=word.key in review) for word in todays],
+            "words": [
+                dict(word_payload(word), known=word.key in known, review=word.key in review, starred=word.key in starred)
+                for word in todays
+            ],
             "known_count": sum(1 for word in todays if word.key in known),
             "sessions": sessions,
         }
@@ -330,6 +419,7 @@ class VocaService:
             "review": {"reviewed": len(reviewed), "total": len(words)},
             "recent_results": self.results()[:RECENT_RESULT_COUNT],
             "current_day": current_day_number(self.db, self.user_id),
+            "learning": learning_days(self.db, self.user_id, today),
             "memorized": memorized_progress(self.db, self.user_id),
             "session_trend": sessions,
             "daily_trend": days,

@@ -13,24 +13,19 @@
 {% include "_icons.html" %}
 
 {% set is_admin = g.user and g.user.role == 'admin' %}
+{# 2026-12-07: 상단바에 자주 쓰는 학습 메뉴 4개(오늘의 단어, 기출 단어장, 시험, 오답노트)를 바로 꺼내 놓았다.
+   (key, 주소, 상단바 이름, 아래 탭 이름, 아이콘). 아래 탭(휴대폰)도 같은 목록을 쓴다 #}
 {% set menu = [
-  ('home', '/', '홈', 'i-home'),
-  ('today', '/today', '오늘의 단어', 'i-cards'),
-  ('calendar', '/calendar', '캘린더', 'i-cal'),
-  ('stats', '/stats', '학습 현황', 'i-chart'),
-  ('results', '/results', '시험 결과', 'i-check'),
+  ('home', '/', '홈', '홈', 'i-home'),
+  ('today', '/today', '오늘의 단어', '오늘', 'i-cards'),
+  ('words', '/words', '기출 단어장', '단어장', 'i-book'),
+  ('quiz', '/exam', '시험', '시험', 'i-check'),
+  ('wrong', '/wrong', '오답노트', '오답노트', 'i-note'),
 ] %}
 {% set display = g.user.display_name if g.user else '나' %}
 
 {% block header %}
 {# 위쪽에 고정된 도구 막대. 메뉴에 마우스를 올리면(터치는 누르면) 아래로 펼쳐진다 #}
-{% set study_items = [
-  ('today', '/today', '오늘의 단어', '오늘 외울 단어 목록과 낱말카드', 'i-cards'),
-  ('today', '/study/cards', '낱말카드', '한 장씩 뒤집으며 외우기 (복습 단어 포함)', 'i-flip'),
-  ('quiz', '/quiz?kind=daily', '일일 시험', '오늘의 단어로 10·20·30문항', 'i-check'),
-  ('quiz', '/quiz?kind=weekly', '주간 시험', '지난 7일 단어로 10·20·30문항', 'i-clock'),
-  ('words', '/words', '단어장', '전체 단어를 영어나 뜻으로 찾기', 'i-book'),
-] %}
 {% set record_items = [
   ('calendar', '/calendar', '캘린더', '날짜별 공부와 틀린 단어', 'i-cal'),
   ('stats', '/stats', '학습 현황', '일차, 암기한 단어, 정답률 추이, 자주 틀린 단어', 'i-chart'),
@@ -42,26 +37,30 @@
   <div class="topnav-inner">
     <a class="logo" href="/" aria-label="스마트 보카 홈"><span class="logo-mark" aria-hidden="true">S</span>스마트 보카</a>
     <nav class="topnav-menu" aria-label="주 메뉴">
-      <a class="top-link {{ 'active' if active == 'home' else '' }}" href="/" {{ 'aria-current=page' if active == 'home' }}>홈</a>
-      {% for group_key, group_label, items, actives in [
-        ('study', '학습하기', study_items, ['today', 'quiz', 'words']),
-        ('records', '기록 보기', record_items, ['calendar', 'stats', 'results', 'ranking']),
-      ] %}
+      {% for key, href, label, short, icon in menu %}
+      <a class="top-link {{ 'active' if active == key else '' }}" href="{{ href }}" {{ 'aria-current=page' if active == key }}>{{ label }}</a>
+      {% endfor %}
       <div class="dd" data-dd>
-        <button type="button" class="top-link dd-toggle {{ 'active' if active in actives else '' }}" aria-expanded="false" aria-haspopup="true">{{ group_label }}<svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
-        <div class="dd-panel" role="menu">
-          {% for key, href, label, desc, icon in items %}
+        <button type="button" class="top-link dd-toggle {{ 'active' if active in ['calendar', 'stats', 'results', 'ranking'] else '' }}" aria-expanded="false" aria-haspopup="true">기록 보기<svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
+        <div class="dd-panel dd-panel-right" role="menu">
+          {% for key, href, label, desc, icon in record_items %}
           <a role="menuitem" href="{{ href }}" class="dd-item"><span class="dd-icon"><svg aria-hidden="true"><use href="#{{ icon }}"/></svg></span><span><b>{{ label }}</b><small>{{ desc }}</small></span></a>
           {% endfor %}
         </div>
       </div>
-      {% endfor %}
     </nav>
     {% if g.user %}
     <div class="dd dd-right" data-dd>
       <button type="button" class="dd-toggle profile-btn" aria-expanded="false" aria-haspopup="true" aria-label="내 메뉴"><span class="avatar">{{ display[:1] }}</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
       <div class="dd-panel" role="menu">
         <div class="profile-who"><span class="avatar big">{{ display[:1] }}</span><span><b>{{ display }}</b><small>{{ g.user.username }}{{ ' · 관리자' if is_admin }}</small></span></div>
+        {# 휴대폰에서는 상단 메뉴가 숨으므로 '기록 보기'를 여기서 연다 #}
+        <div class="mobile-only">
+          {% for key, href, label, desc, icon in record_items %}
+          <a role="menuitem" href="{{ href }}" class="dd-item compact"><span class="dd-icon"><svg aria-hidden="true"><use href="#{{ icon }}"/></svg></span><b>{{ label }}</b></a>
+          {% endfor %}
+          <hr class="dd-sep">
+        </div>
         <a role="menuitem" href="/account" class="dd-item compact"><span class="dd-icon"><svg aria-hidden="true"><use href="#i-user"/></svg></span><b>내 계정</b></a>
         <a role="menuitem" href="/settings" class="dd-item compact"><span class="dd-icon"><svg aria-hidden="true"><use href="#i-bolt"/></svg></span><b>설정</b></a>
         {% if is_admin %}
@@ -94,9 +93,9 @@
 
 {% block tabbar %}
 <nav class="tabbar" aria-label="주 메뉴">
-  {% for key, href, label, icon in menu %}
+  {% for key, href, label, short, icon in menu %}
   <a href="{{ href }}" class="{{ 'active' if active == key else '' }}" {{ 'aria-current=page' if active == key }}>
-    <svg aria-hidden="true"><use href="#{{ icon }}"/></svg><span>{{ label | replace('오늘의 ', '') | replace('학습 ', '') | replace('시험 ', '') }}</span>
+    <svg aria-hidden="true"><use href="#{{ icon }}"/></svg><span>{{ short }}</span>
   </a>
   {% endfor %}
 </nav>

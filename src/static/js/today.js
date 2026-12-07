@@ -1,5 +1,6 @@
 // 2026-11-13 - 스마트보카 - 오늘의 단어 화면 (위쪽 낱말카드 + 아래 단어 목록, 뜻 가리기, 외웠어요 체크 저장)
 // 2026-12-02 - 카드 모드 화면(/study/cards)도 같이 쓴다. 목록이 없는 화면에서는 목록 부분을 건너뛴다. 복습 단어 표시
+// 2026-12-07 - 낱말카드에 별표 버튼. 다른 곳(목록)에서 별표를 바꾸면 카드도 따라 바뀐다 (starchange)
 // 파일 위치: src/static/js/today.js
 // TODAY_WORDS(서버가 넣은 오늘의 단어 배열)를 쓴다. 외웠어요 체크는 /api/today/known으로 DB에 저장한다 (암기 이력).
 
@@ -120,6 +121,7 @@ function renderCard() {
   const meta = makeElement("div", "", "flash-meta");
   meta.append(makeElement("span", `${cardIndex + 1} / ${cards.length}`), makeElement("span", unknownOnly.checked ? "못 외운 단어" : "전체 단어"));
   if (word.review) meta.append(makeElement("span", "복습", "tag blue"));
+  meta.append(makeStarButton(word.english, Boolean(word.starred)));
 
   const card = makeElement("button", "", `flash-card${flipped ? " flipped" : ""}${word.known ? " is-known" : ""}`);
   card.type = "button";
@@ -165,7 +167,7 @@ function renderCard() {
   controls.append(prev, again, know, next);
 
   const keys = makeElement("p", "", "flash-keys");
-  keys.innerHTML = "<kbd>Space</kbd> 뒤집기 · <kbd>←</kbd> <kbd>→</kbd> 넘기기 · <kbd>K</kbd> 외웠어요 · <kbd>J</kbd> 다시 볼래요";
+  keys.innerHTML = "<kbd>Space</kbd> 뒤집기 · <kbd>←</kbd> <kbd>→</kbd> 넘기기 · <kbd>K</kbd> 외웠어요 · <kbd>J</kbd> 다시 볼래요 · <kbd>S</kbd> 별표";
 
   flash.append(meta, card, controls, keys);
   highlightExamples();
@@ -217,7 +219,16 @@ document.addEventListener("keydown", (event) => {
     answer(true);
   } else if (key === "j") {
     answer(false);
+  } else if (key === "s") {
+    const star = flash.querySelector(".star[data-star]");
+    if (star) toggleStar(star);
   }
+});
+
+// 별표는 common.js가 저장한다. 여기서는 카드가 쓰는 단어 정보만 맞춰 둔다
+document.addEventListener("starchange", (event) => {
+  const word = words.find((item) => item.english.toLowerCase() === event.detail.english.toLowerCase());
+  if (word) word.starred = event.detail.starred;
 });
 
 unknownOnly.addEventListener("change", () => {

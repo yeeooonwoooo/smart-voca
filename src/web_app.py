@@ -29,7 +29,7 @@ from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
 from daily import DAILY_SIZE, QUIZ_SIZE
 from quiz import QUIZ_MODE_LABELS
 from report import ReportError
-from web_service import ServiceError, VocaService, type_accuracy, week_range
+from web_service import KIND_LABELS, ServiceError, VocaService, type_accuracy, week_range
 from config import BUNDLED_BOOK_PATH
 from db import Database
 from demo_accounts import ensure_demo_accounts
@@ -416,13 +416,19 @@ def create_app(
     @app.get("/words")
     def words_page():
         # 일반 사용자는 출제 대상(검토 완료) 단어만 본다. 고치기·지우기는 관리자 화면에서만 (작업계획 D-1)
+        # 2026-12-07: 메뉴 이름을 '기출 단어장'으로 바꾸고, '별표 단어' 탭(view=starred)을 더했다 (VOCA-FR-072 후보)
         query = request.args.get("q", "").strip()
-        words = [word for word in list_words(db) if word.review_status == STATUS_REVIEWED]
+        view = "starred" if request.args.get("view") == "starred" else "all"
+        service = current()
+        with lock:
+            starred = service.starred_keys()
+            all_words = [word for word in list_words(db) if word.review_status == STATUS_REVIEWED]
+            words = service.starred_words() if view == "starred" else all_words
         found = search_words(words, query) if query else words
         shown, page, pages = paginate(found, request.args.get("page", type=int) or 1)
         return render_template(
-            "words.html", active="words", words=shown, total=len(found), all_count=len(words),
-            query=query, page=page, pages=pages,
+            "words.html", active="words", words=shown, total=len(found), all_count=len(all_words),
+            starred=starred, starred_count=len(starred), view=view, query=query, page=page, pages=pages,
         )
 
     # --- 관리: 단어장 ---
@@ -541,7 +547,9 @@ def create_app(
         with lock:
             view = current().today_view(today())
             stats = current().stats(today())
-        return render_template("home.html", active="home", view=view, next_weekly=stats["next_weekly"])
+        return render_template(
+            "home.html", active="home", view=view, next_weekly=stats["next_weekly"], learning=stats["learning"],
+        )
 
     @app.get("/today")
     def today_page():
@@ -565,15 +573,40 @@ def create_app(
                 return redirect(url_for("today_page", error=str(error)))
         return redirect(url_for("today_page"))
 
+    @app.get("/exam")
+    def exam_page():
+        # 2026-12-07: 상단바 '시험' 메뉴. 일일·주간·오답·별표 시험을 한 화면에서 고른다
+        with lock:
+            view = current().exam_view(today())
+        return render_template("exam.html", active="quiz", view=view)
+
     @app.get("/quiz")
     def quiz_page():
         kind = request.args.get("kind", "daily")
-        if kind not in ("daily", "weekly"):
+        if kind not in KIND_LABELS:
             abort(404)
         # 시험 시작 화면의 문제 수·형식 기본값은 설정에서 가져온다 (VOCA-FR-062)
-        settings = current().settings()
-        defaults = {"size": settings["quiz_size"], "mode": settings["quiz_mode"]}
-        return render_template("quiz.html", active="quiz", kind=kind, defaults=defaults)
+        service = current()
+        settings = service.settings()
+        with lock:
+            pool = service.extra_pool_size(kind)
+        # 오답·별표 시험은 단어 수(max)를 넘는 문제 수 버튼을 막는다
+        defaults = {"size": settings["quiz_size"], "mode": settings["quiz_mode"], "max": pool}
+        return render_template("quiz.html", active="quiz", kind=kind, kind_label=KIND_LABELS[kind], defaults=defaults)
+
+    @app.get("/wrong")
+    def wrong_page():
+        # 2026-12-07: 오답노트 (VOCA-FR-074 후보). 시험에서 틀린 단어를 모아 보고, 다시 풀거나 별표를 단다
+        show = "unresolved" if request.args.get("show") == "unresolved" else "all"
+        with lock:
+            service = current()
+            note = service.wrong_note()
+            exam = service.exam_view(today())
+        unresolved = [item for item in note if not item["resolved"]]
+        return render_template(
+            "wrong.html", active="wrong", note=unresolved if show == "unresolved" else note,
+            total=len(note), unresolved=len(unresolved), show=show, exam=exam,
+        )
 
     @app.get("/calendar")
     def calendar_page():
@@ -648,6 +681,16 @@ def create_app(
         with lock:
             try:
                 return jsonify(current().set_known(today(), str(body.get("english", "")), bool(body.get("known", True))))
+            except ServiceError as error:
+                return jsonify({"error": str(error)}), 400
+
+    @app.post("/api/star")
+    def api_star():
+        # 별표 달기·떼기 (VOCA-FR-071 후보). 누를 때마다 DB에 바로 저장한다
+        body = request.get_json(silent=True) or {}
+        with lock:
+            try:
+                return jsonify(current().set_star(str(body.get("english", "")), bool(body.get("starred", True))))
             except ServiceError as error:
                 return jsonify({"error": str(error)}), 400
 

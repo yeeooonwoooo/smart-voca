@@ -12,6 +12,10 @@
   {% if has_words %}
   <p class="hello-sub">{% if remaining == 0 %}내일 새 단어 {{ view.count }}개가 기다려요.{% else %}남은 할 일 <b>{{ remaining }}개</b> · 외운 단어 {{ view.known_count }} / {{ view.count }}{% endif %}</p>
   {% endif %}
+  {# 2026-12-07: 학습 며칠째 (VOCA-FR-035 후보). 첫 공부일부터 날짜로 센다 #}
+  {% if learning.since %}
+  <p class="streak"><svg aria-hidden="true"><use href="#i-flame"/></svg><span>학습 <b>{{ learning.since }}일째</b></span>{% if learning.streak >= 2 %}<span class="sep">·</span><span>연속 <b>{{ learning.streak }}일</b></span>{% endif %}<span class="sep">·</span><span class="muted">공부한 날 {{ learning.studied }}일</span></p>
+  {% endif %}
 </section>
 
 {% if view.message %}<div class="callout red"><svg aria-hidden="true"><use href="#i-info"/></svg><div class="grow">{{ view.message }}</div></div>{% endif %}

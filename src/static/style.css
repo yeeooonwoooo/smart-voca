@@ -71,6 +71,9 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round
 .dd-item.compact { padding: 8px 10px; }
 .dd-item.compact .dd-icon { width: 30px; height: 30px; background: var(--bg); color: var(--soft); }
 .dd-panel form { margin: 0; }
+.dd-panel-right { left: auto; right: 0; }
+.dd-panel .mobile-only { display: none; }
+.dd-sep { border: none; border-top: 1px solid var(--line); margin: 6px 0; }
 .mobile-only { display: none; }
 .profile-btn { display: inline-flex; align-items: center; gap: 4px; background: none; border: none; padding: 4px; min-height: 0; cursor: pointer; color: var(--soft); border-radius: 999px; }
 .profile-btn:hover { background: var(--bg); }
@@ -243,9 +246,10 @@ textarea { min-height: 90px; resize: vertical; line-height: 1.5; }
 .hide-meaning .word-item:not(.reveal) .word-body::after { content: "눌러서 뜻 보기"; position: absolute; inset: 0 20px; display: flex; align-items: center; padding: 0 14px; background: var(--bg); border-radius: var(--radius-sm); color: var(--faint); font-size: 14px; font-weight: 600; }
 .know { width: 40px; height: 40px; padding: 0; border: none; border-radius: 50%; background: none; min-height: 0; justify-self: center; color: var(--faint); }
 .know:hover { background: var(--bg); }
-.know::before { content: "☆"; font-size: 22px; line-height: 1; }
-.know[aria-pressed="true"] { color: var(--yellow); }
-.know[aria-pressed="true"]::before { content: "★"; }
+/* 2026-12-07: '외웠어요'는 별(☆)에서 체크(✓)로 바꿨다. 별은 '별표(어렵거나 중요한 단어)'가 쓴다 */
+.know::before { content: ""; width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--line-strong); display: grid; place-items: center; font-size: 14px; font-weight: 900; line-height: 1; }
+.know { display: grid; place-items: center; }
+.know[aria-pressed="true"]::before { content: "✓"; background: var(--green); border-color: var(--green); color: #fff; }
 .know span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 
 /* --- 아래 고정 실행 막대 --- */
@@ -555,3 +559,58 @@ details.danger-zone button { min-height: 38px; padding: 6px 12px; }
 }
 tr.me td { background: var(--indigo-soft); }
 .card-form p.message + h2 { margin-top: 28px; }
+
+/* --- 2026-12-07: 별표(어렵거나 중요한 단어) --- */
+.star { width: 34px; height: 34px; padding: 0; min-height: 0; border: none; border-radius: 50%; background: none; color: var(--faint); cursor: pointer; display: inline-grid; place-items: center; vertical-align: middle; flex: none; }
+.star:hover { background: var(--bg); color: #e0a800; }
+.star::before { content: "☆"; font-size: 21px; line-height: 1; }
+.star[aria-pressed="true"] { color: #f2b600; }
+.star[aria-pressed="true"]::before { content: "★"; }
+.star.pop::before { animation: star-pop .3s ease; }
+@keyframes star-pop { 50% { transform: scale(1.35); } }
+.word-head .star { margin-left: 2px; margin-top: -4px; }
+.flash-meta .star { margin-left: auto; }
+td.star-cell { width: 44px; text-align: center; padding-left: 4px; padding-right: 0; }
+
+/* 탭 (기출 단어장: 전체 / 별표, 오답노트: 전체 / 아직 못 맞힌 단어) */
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 6px 0 16px; overflow-x: auto; }
+.tabs a { display: inline-flex; align-items: center; gap: 6px; padding: 10px 14px; color: var(--soft); font-weight: 700; border-bottom: 3px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+.tabs a:hover { text-decoration: none; color: var(--text); }
+.tabs a.active { color: var(--indigo); border-bottom-color: var(--indigo); }
+.tabs .count { font-size: 12px; background: var(--bg); color: var(--soft); border-radius: 999px; padding: 1px 8px; }
+.tabs a.active .count { background: var(--indigo-soft); color: var(--indigo); }
+.head-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 4px 0 14px; }
+.head-actions .grow { flex: 1; }
+
+/* 학습 며칠째 배지 (홈) */
+.streak { display: inline-flex; align-items: center; gap: 8px; margin: 12px 0 0; padding: 7px 16px 7px 10px; border-radius: 999px; background: var(--surface); box-shadow: var(--shadow-soft); font-weight: 700; color: var(--text); }
+.streak svg { width: 20px; height: 20px; fill: #ff8a3d; stroke: none; }
+.streak b { color: var(--indigo); }
+.streak .sep { color: var(--line-strong); }
+.streak .muted { color: var(--soft); font-weight: 600; }
+.stat.stat-hero { background: var(--indigo); color: #fff; }
+.stat.stat-hero .stat-label, .stat.stat-hero .stat-value small { color: rgba(255, 255, 255, .8); }
+
+/* 시험 고르기 */
+.exam-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.exam-card { display: flex; flex-direction: column; gap: 6px; padding: 22px; border-radius: var(--radius-lg); color: var(--text); min-height: 170px; transition: transform .15s, box-shadow .15s; }
+a.exam-card:hover { text-decoration: none; transform: translateY(-2px); box-shadow: var(--shadow-pop); }
+.exam-card h2 { margin: 0; font-size: 21px; }
+.exam-card p { margin: 0; color: rgba(40, 46, 62, .75); font-size: 15px; }
+.exam-card .exam-state { margin-top: auto; align-self: flex-start; background: rgba(255, 255, 255, .7); border-radius: 999px; padding: 4px 12px; font-size: 13px; font-weight: 700; }
+.exam-card.disabled { opacity: .55; cursor: default; }
+.exam-card .exam-icon { width: 30px; height: 30px; }
+.exam-daily { background: var(--yellow); }
+.exam-weekly { background: #ffc7b8; }
+.exam-wrong { background: #ffd9df; }
+.exam-starred { background: #98e3ff; }
+.wrong-tag-ok { color: #0e7a53; }
+@media (max-width: 720px) {
+  .dd-panel .mobile-only { display: block; }
+  .exam-grid { grid-template-columns: 1fr; }
+  .exam-card { min-height: 0; }
+  .streak { font-size: 14px; }
+}
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.toolbar-row .grow { flex: 1; }
+.hide-meaning-table td.meaning:not(.reveal) { color: transparent; background: var(--bg); cursor: pointer; border-radius: 6px; user-select: none; }

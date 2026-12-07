@@ -22,7 +22,7 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 from history_store import EVENT_QUIZ, EVENT_STUDY
 from quiz import QTYPE_SHORT_LABELS
 
-SESSION_KIND_LABELS = {"daily": "일일 시험", "weekly": "주간 시험"}
+SESSION_KIND_LABELS = {"daily": "일일 시험", "weekly": "주간 시험", "wrong": "오답 시험", "starred": "별표 시험"}
 
 FONT_PATH = Path("C:/Windows/Fonts/malgun.ttf")
 FONT_BOLD_PATH = Path("C:/Windows/Fonts/malgunbd.ttf")
