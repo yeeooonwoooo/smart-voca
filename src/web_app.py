@@ -544,11 +544,17 @@ def create_app(
         if not single_user and g.user is None:
             # 로그인 전에는 개인 기록 대신 소개 화면을 보여 준다. 학습 메뉴를 누르면 그때 로그인으로 보낸다
             return render_template("home_guest.html", active="home")
+        # 2026-12-07: 라일락 디자인 홈. 달력 띠(학습 며칠째), 바로가기, 자주 틀리는 단어 6개를 같이 보여 준다
         with lock:
-            view = current().today_view(today())
-            stats = current().stats(today())
+            service = current()
+            view = service.today_view(today())
+            stats = service.stats(today(), 6)
+            exam = service.exam_view(today())
+            starred = service.starred_keys()
+        top_wrong = [dict(row, starred=row["english"].casefold() in starred) for row in stats["top_wrong"]]
         return render_template(
             "home.html", active="home", view=view, next_weekly=stats["next_weekly"], learning=stats["learning"],
+            exam=exam, top_wrong=top_wrong, current_day=stats["current_day"], word_total=stats["memorized"]["total"],
         )
 
     @app.get("/today")

@@ -48,7 +48,14 @@ def learning_days(db: Database, user_id: int, today: date) -> dict:
     while cursor.isoformat() in active:
         streak += 1
         cursor -= timedelta(days=1)
+    # 홈의 달력 띠: 오늘까지 최근 7일, 공부한 날 표시 (2026-12-07 라일락 디자인)
+    week = [
+        {"date": day.isoformat(), "day": day.day, "studied": day.isoformat() in active, "today": day == today,
+         "weekday": "월화수목금토일"[day.weekday()]}
+        for day in (today - timedelta(days=offset) for offset in range(6, -1, -1))
+    ]
     return {
+        "week": week,
         "since": since,
         "start_date": start.isoformat() if start else None,
         "studied": len(active),

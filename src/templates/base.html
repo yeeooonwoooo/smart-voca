@@ -35,7 +35,7 @@
 ] %}
 <header class="topnav">
   <div class="topnav-inner">
-    <a class="logo" href="/" aria-label="스마트 보카 홈"><span class="logo-mark" aria-hidden="true">S</span>스마트 보카</a>
+    <a class="logo" href="/" aria-label="스마트 보카 홈">smart_voca</a>
     <nav class="topnav-menu" aria-label="주 메뉴">
       {% for key, href, label, short, icon in menu %}
       <a class="top-link {{ 'active' if active == key else '' }}" href="{{ href }}" {{ 'aria-current=page' if active == key }}>{{ label }}</a>
@@ -51,7 +51,7 @@
     </nav>
     {% if g.user %}
     <div class="dd dd-right" data-dd>
-      <button type="button" class="dd-toggle profile-btn" aria-expanded="false" aria-haspopup="true" aria-label="내 메뉴"><span class="avatar">{{ display[:1] }}</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
+      <button type="button" class="dd-toggle profile-btn" aria-expanded="false" aria-haspopup="true" aria-label="내 메뉴"><span class="avatar">{{ display[:1] }}</span><span class="profile-name">{{ display }}</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
       <div class="dd-panel" role="menu">
         <div class="profile-who"><span class="avatar big">{{ display[:1] }}</span><span><b>{{ display }}</b><small>{{ g.user.username }}{{ ' · 관리자' if is_admin }}</small></span></div>
         {# 휴대폰에서는 상단 메뉴가 숨으므로 '기록 보기'를 여기서 연다 #}
