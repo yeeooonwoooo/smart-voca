@@ -10,7 +10,7 @@
 {% block header %}
 <header class="topnav admin-nav">
   <div class="topnav-inner">
-    <a class="logo" href="/admin/users" aria-label="스마트 보카 관리 화면">smart_voca<span class="admin-badge">관리</span></a>
+    <a class="logo" href="/admin/users" aria-label="스마트 보카 관리 화면">스마트보카<span class="admin-badge">관리</span></a>
     <nav class="topnav-menu" aria-label="관리 메뉴">
       {% for key, href, label, icon in admin_menu %}
       <a class="top-link {{ 'active' if active == key else '' }}" href="{{ href }}" {{ 'aria-current=page' if active == key }}>{{ label }}</a>
