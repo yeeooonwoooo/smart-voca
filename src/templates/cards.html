@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}낱말카드{% endblock %}
-{% block body_class %}focus{% endblock %}
+{# 2026-12-08: 상단바가 있는 집중 화면이라 with-nav를 붙여 위 여백을 살린다 (제목이 상단바에 가려지던 문제) #}
+{% block body_class %}focus with-nav{% endblock %}
 {% block content %}
 {# 2026-12-02 - 카드 모드 (VOCA-FR-012): 오늘의 단어를 한 장씩 보고 뜻을 확인한다. 화면 동작은 today.js를 같이 쓴다 #}
 <div class="set-head">
@@ -23,7 +24,7 @@
 <div class="action-bar">
   <div class="action-bar-inner">
     <span class="action-bar-note">복습 단어는 전날 단어와 자주 틀린 단어에서 골랐어요.</span>
-    <a class="button ghost" href="/today#list">목록으로 보기</a>
+    <a class="button ghost" href="/words?view=today">목록으로 보기</a>
     {% if view.daily_ready %}<a class="button primary" href="/quiz?kind=daily">일일 시험 시작</a>{% endif %}
   </div>
 </div>

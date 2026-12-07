@@ -29,8 +29,8 @@
 
 {% if has_words %}
 <nav class="mode-pills" aria-label="학습 방법">
-  <a href="/study/cards" class="mode-pill"><svg aria-hidden="true"><use href="#i-cards"/></svg>카드 모드</a>
-  <a href="#list" class="mode-pill"><svg aria-hidden="true"><use href="#i-doc"/></svg>단어 목록</a>
+  {# 2026-12-08: 카드 모드는 이 화면의 낱말카드와 같아서 버튼을 뺐다 (사용자 요청) #}
+  <a href="/words?view=today" class="mode-pill"><svg aria-hidden="true"><use href="#i-doc"/></svg>단어 목록</a>
   {% if view.daily_ready %}<a href="/quiz?kind=daily" class="mode-pill"><svg aria-hidden="true"><use href="#i-check"/></svg>일일 시험</a>
   {% else %}<span class="mode-pill disabled" aria-disabled="true"><svg aria-hidden="true"><use href="#i-check"/></svg>일일 시험</span>{% endif %}
 </nav>
@@ -44,30 +44,7 @@
   </div>
 </section>
 
-{# 단어 목록 #}
-<section id="list" class="study-block">
-  <div class="list-title">
-    <h2 class="section">단어 목록 ({{ view.count }})</h2>
-    <label class="toggle"><input type="checkbox" id="hide-meaning"> 뜻 가리기</label>
-  </div>
-  <ol class="word-list" id="word-list">
-    {% for word in view.words %}
-    <li class="word-item {{ 'known' if word.known else '' }}" data-english="{{ word.english }}">
-      <div class="word-head">
-        <span class="word-en" lang="en">{{ word.english }}</span>
-        <button type="button" class="star" data-star="{{ word.english }}" aria-pressed="{{ 'true' if word.starred else 'false' }}" aria-label="{{ word.english }} 별표"></button>
-        {% if word.review %}<span class="tag blue">복습</span>{% endif %}
-        {% if word.pronunciation %}<span class="word-pron">{{ word.pronunciation }}</span>{% endif %}
-      </div>
-      <div class="word-body">
-        <div class="word-meta">{{ word.meaning_text }}</div>
-        {% if word.example %}<div class="word-example" lang="en" data-word="{{ word.english }}">{{ word.example }}</div>{% endif %}
-      </div>
-      <button type="button" class="know" aria-pressed="{{ 'true' if word.known else 'false' }}" aria-label="{{ word.english }} 외웠어요" title="외웠어요"><span>외웠어요</span></button>
-    </li>
-    {% endfor %}
-  </ol>
-</section>
+{# 2026-12-08: 단어 목록은 기출 단어장의 '오늘의 단어' 탭으로 옮겼다 #}
 
 <div class="action-bar">
   <div class="action-bar-inner">

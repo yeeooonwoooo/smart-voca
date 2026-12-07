@@ -1,5 +1,21 @@
 {% extends "base.html" %}
 {% block title %}내 계정{% endblock %}
+{% block scripts %}
+<script>
+  // 프로필 미리보기: 이름·글자·색·소개를 바꾸는 대로 보여 준다 (저장은 '프로필 저장'을 눌러야)
+  const profileForm = document.getElementById("profile-form");
+  const preview = { avatar: document.getElementById("pv-avatar"), name: document.getElementById("pv-name"), bio: document.getElementById("pv-bio") };
+  function refreshPreview() {
+    const name = profileForm.display_name.value.trim() || {{ g.user.username | tojson }};
+    preview.name.textContent = name;
+    preview.avatar.textContent = profileForm.avatar_text.value.trim() || name.slice(0, 1);
+    preview.avatar.className = `avatar huge av-${profileForm.avatar_color.value}`;
+    preview.bio.textContent = profileForm.bio.value.trim() || "한 줄 소개를 적어 보세요";
+  }
+  profileForm.addEventListener("input", refreshPreview);
+  profileForm.addEventListener("change", refreshPreview);
+</script>
+{% endblock %}
 {% block content %}
 <div class="doc-icon" aria-hidden="true"><svg><use href="#i-user"/></svg></div>
 <h1 class="doc-title">내 계정</h1>
@@ -13,11 +29,33 @@
 <div class="callout"><svg aria-hidden="true"><use href="#i-lock"/></svg><div class="grow"><strong>관리</strong><p>사용자와 단어장은 <a href="/admin">관리 화면</a>에서 관리해요.</p></div></div>
 {% endif %}
 
-<form method="post" action="/account/profile" class="card-form">
-  <h2>이름</h2>
+{# 2026-12-08 - 프로필 꾸미기: 이름, 아바타 색·글자, 한 줄 소개. 오른쪽 미리보기는 입력하는 대로 바뀐다 #}
+<form method="post" action="/account/profile" class="card-form profile-form" id="profile-form">
+  <h2>프로필</h2>
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <div class="field"><label for="display_name">화면에 보일 이름</label><input id="display_name" name="display_name" maxlength="30" value="{{ g.user.display_name }}"></div>
-  <button type="submit">이름 저장</button>
+  <div class="profile-edit">
+    <div class="profile-preview" aria-hidden="true">
+      <span class="avatar huge av-{{ g.user.avatar_color or 'lime' }}" id="pv-avatar">{{ g.user.avatar_text or g.user.display_name[:1] }}</span>
+      <b id="pv-name">{{ g.user.display_name }}</b>
+      <small id="pv-bio">{{ g.user.bio or '한 줄 소개를 적어 보세요' }}</small>
+    </div>
+    <div class="profile-fields">
+      <div class="field"><label for="display_name">화면에 보일 이름</label><input id="display_name" name="display_name" maxlength="30" value="{{ g.user.display_name }}"></div>
+      <fieldset class="field color-pick">
+        <legend>아바타 색</legend>
+        <div class="swatches">
+          {% for color in avatar_colors %}
+          <label class="swatch av-{{ color }}"><input type="radio" name="avatar_color" value="{{ color }}" {{ 'checked' if (g.user.avatar_color or 'lime') == color }}><span class="sr-only">{{ {'lime': '연두', 'pink': '분홍', 'purple': '보라', 'orange': '살구', 'sky': '하늘', 'yellow': '노랑'}[color] }}</span></label>
+          {% endfor %}
+        </div>
+      </fieldset>
+      <div class="form-row">
+        <div class="field"><label for="avatar_text">아바타 글자</label><input id="avatar_text" name="avatar_text" maxlength="2" value="{{ g.user.avatar_text }}" placeholder="{{ g.user.display_name[:1] }}"><span class="help">1~2자. 비우면 이름 첫 글자</span></div>
+        <div class="field"><label for="bio">한 줄 소개</label><input id="bio" name="bio" maxlength="{{ bio_max }}" value="{{ g.user.bio }}" placeholder="예: 하루 30단어 도전 중!"><span class="help">{{ bio_max }}자까지. 프로필 메뉴와 순위표에 보여요</span></div>
+      </div>
+    </div>
+  </div>
+  <button type="submit" class="primary">프로필 저장</button>
 </form>
 
 <form method="post" action="/account/password" class="card-form">
@@ -26,9 +64,34 @@
   <div class="field"><label for="current_password">지금 비밀번호</label><input id="current_password" name="current_password" type="password" autocomplete="current-password" required></div>
   <div class="form-row">
     <div class="field"><label for="new_password">새 비밀번호</label><input id="new_password" name="new_password" type="password" autocomplete="new-password" required><span class="help">6자 이상</span></div>
-    <div class="field"><label for="new_password2">새 비밀번호 확인</label><input id="new_password2" name="new_password2" type="password" autocomplete="new-password" required></div>
+    <div class="field"><label for="new_password2">새 비밀번호 확인</label><input id="new_password2" name="new_password2" type="password" autocomplete="new-password" required><span class="help">한 번 더 입력</span></div>
   </div>
-  <button type="submit" class="primary">비밀번호 바꾸기</button>
+  <div class="actions-row">
+    <button type="submit" class="primary">비밀번호 바꾸기</button>
+    {# 2026-12-08: 지금 비밀번호가 기억나지 않으면 초기화를 요청한다 (form 속 form은 안 되므로 form 속성으로 아래 폼에 보낸다) #}
+    {% if reset_status == 'pending' %}
+    <span class="tag yellow">초기화 요청함 · 관리자 승인 대기 중</span>
+    {% elif reset_status != 'approved' %}
+    <button type="submit" form="reset-request-form" class="ghost">비밀번호 초기화 요청</button>
+    {% endif %}
+  </div>
+  <p class="message" style="font-size:13px;margin:8px 0 0">{% if reset_status == 'expired' %}승인된 요청이 24시간이 지나 만료됐어요. 다시 요청해 주세요.{% else %}지금 비밀번호가 기억나지 않으면 초기화를 요청하세요. 관리자가 승인하면 이 화면에서 새 비밀번호를 정할 수 있어요.{% endif %}</p>
+</form>
+
+{% if reset_status == 'approved' %}
+{# 승인된 요청이 있으면 지금 비밀번호 없이 새 비밀번호를 정한다 #}
+<form method="post" action="/account/reset-complete" class="card-form approved-reset">
+  <h2>새 비밀번호 정하기 <span class="tag green">관리자 승인됨</span></h2>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="form-row">
+    <div class="field"><label for="reset_new_password">새 비밀번호</label><input id="reset_new_password" name="new_password" type="password" autocomplete="new-password" required><span class="help">6자 이상</span></div>
+    <div class="field"><label for="reset_new_password2">새 비밀번호 확인</label><input id="reset_new_password2" name="new_password2" type="password" autocomplete="new-password" required><span class="help">한 번 더 입력</span></div>
+  </div>
+  <button type="submit" class="primary">새 비밀번호로 바꾸기</button>
+</form>
+{% endif %}
+<form method="post" action="/account/reset-request" id="reset-request-form" hidden>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 </form>
 
 <form method="post" action="/logout">

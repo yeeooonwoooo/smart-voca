@@ -2,9 +2,10 @@
 {% block title %}설정{% endblock %}
 {% block content %}
 {# 2026-12-02 - 학습 설정 (VOCA-FR-061~062)과 학습 현황 공개 여부 (VOCA-FR-052). 값은 settings, users 테이블에 저장한다 #}
+{# 2026-12-08 - 시험 문제 수·형식은 시험 화면에서 고르고, 고른 값이 다음 기본값으로 저장된다. 그래서 여기서는 뺐다 #}
 <div class="doc-icon" aria-hidden="true"><svg><use href="#i-bolt"/></svg></div>
 <h1 class="doc-title">설정</h1>
-<p class="doc-sub">나에게 맞게 하루 학습량과 시험 기본값을 정해요.</p>
+<p class="doc-sub">나에게 맞게 하루 학습량을 정해요.</p>
 
 <form method="post" action="/settings" class="card-form" style="max-width:640px">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -14,17 +15,6 @@
     <div class="field"><label for="review_ratio">복습 비율</label><input id="review_ratio" name="review_ratio" type="number" min="0" max="50" value="{{ settings.review_ratio }}" required><span class="help">0~50%. 하루 학습량 × 비율만큼 전날 단어와 자주 틀린 단어를 섞어요.</span></div>
   </div>
   <p class="message" style="font-size:13px">지금 값이면 새 단어 {{ settings.daily_size }}개 + 복습 {{ (settings.daily_size * settings.review_ratio / 100) | round | int }}개예요. 바꾼 값은 다음에 오늘의 단어를 정할 때부터 적용돼요.</p>
-
-  <h2>시험</h2>
-  <div class="form-row">
-    <div class="field"><label for="quiz_size">기본 문제 수</label>
-      <select id="quiz_size" name="quiz_size">{% for size in size_choices %}<option value="{{ size }}" {{ 'selected' if size == settings.quiz_size }}>{{ size }}문항</option>{% endfor %}</select>
-    </div>
-    <div class="field"><label for="quiz_mode">기본 형식</label>
-      <select id="quiz_mode" name="quiz_mode">{% for mode in mode_choices %}<option value="{{ mode }}" {{ 'selected' if mode == settings.quiz_mode }}>{{ mode_labels[mode] }}</option>{% endfor %}</select>
-    </div>
-  </div>
-  <p class="message" style="font-size:13px">시험 시작 화면에서 처음 골라져 있는 값이에요. 시험마다 바꿀 수 있어요.</p>
 
   <h2>공개</h2>
   <label class="toggle"><input type="checkbox" name="is_public" value="1" {{ 'checked' if g.user.is_public }}> 순위표에 내 학습 현황 공개하기</label>

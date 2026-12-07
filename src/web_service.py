@@ -4,6 +4,7 @@
 # 2026-12-02 - 저장소를 파일에서 SQLite로 전환. 사용자 한 명 = (db, user_id). 진행 중인 시험은 quiz_sessions 테이블에 둔다
 #              (VOCA-NFR-002, VOCA-FR-014, VOCA-FR-026, ADR-11 재검토)
 # 2026-12-07 - 별표 단어, 오답노트, 오답·별표 시험, 시험 고르기 화면, 학습 며칠째 (VOCA-FR-035, 071~075 후보)
+# 2026-12-08 - 기출 단어장용 배운 단어 목록(learned_words)
 # 파일 위치: src/web_service.py
 
 from __future__ import annotations
@@ -26,7 +27,8 @@ from settings_store import get_settings, review_count
 from charts import rate_line
 from star_store import StarError, set_star, starred_keys, starred_order
 from stats_store import (
-    current_day_number, daily_trend, learning_days, memorized_progress, session_trend, top_wrong_words, wrong_note,
+    current_day_number, daily_trend, learned_words, learning_days, memorized_progress, session_trend, top_wrong_words,
+    wrong_note,
 )
 from word_store import REVIEW_STATUSES, STATUS_REVIEWED, Word, list_words, update_review_status
 
@@ -291,6 +293,11 @@ class VocaService:
         """별표한 단어를 최근에 단 순서대로 (별표 단어장, VOCA-FR-072 후보)."""
         by_key = {word.key: word for word in self.load_words()}
         return [by_key[key] for key in starred_order(self.db, self.user_id) if key in by_key]
+
+    def learned_words(self, today: date) -> list[dict]:
+        """기출 단어장에 보여 줄 '지금까지 배운 단어'. 단어 정보(word)에 처음 배운 날·일차·외웠어요를 붙인다."""
+        by_key = {word.key: word for word in self.load_words()}
+        return [dict(row, word=by_key[row["key"]]) for row in learned_words(self.db, self.user_id, today) if row["key"] in by_key]
 
     def starred_pool(self, by_key: dict[str, Word]) -> list[Word]:
         """별표 시험에 낼 단어: 별표한 단어 중 출제 대상(검토 완료)인 단어."""

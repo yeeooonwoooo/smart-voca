@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{ '로그인' if mode == 'login' else '회원가입' }} · 스마트 보카</title>
+  <title>{{ {'login': '로그인', 'signup': '회원가입', 'forgot': '비밀번호 초기화 요청', 'reset': '새 비밀번호 정하기'}[mode] }} · 스마트 보카</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%234255ff%22/%3E%3Ctext x=%2216%22 y=%2223%22 font-size=%2219%22 font-family=%22sans-serif%22 font-weight=%22700%22 fill=%22white%22 text-anchor=%22middle%22%3ES%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
@@ -24,6 +24,48 @@
       <a href="/login" class="{{ 'active' if mode == 'login' else '' }}" {{ 'aria-current=page' if mode == 'login' }}>로그인</a>
     </nav>
 
+    {# 2026-12-08: 비밀번호 초기화 (요청 코드 방식)
+       forgot: 아이디로 요청 → 요청 코드를 한 번 보여 줌 / reset: 관리자 승인 뒤 아이디 + 코드로 새 비밀번호 정하기 #}
+    {% if mode == 'forgot' %}
+    <h1 class="auth-title">비밀번호 초기화 요청</h1>
+    {% if code %}
+    <div class="code-box" role="status">
+      <p>요청 코드</p>
+      <strong lang="en">{{ code }}</strong>
+      <small>이 코드는 지금 한 번만 보여요. 꼭 적어 두세요.</small>
+    </div>
+    <ol class="reset-steps">
+      <li>관리자가 관리 화면에서 요청을 <b>승인</b>할 때까지 기다려요.</li>
+      <li>승인되면 아래 <b>코드로 새 비밀번호 정하기</b>에서 아이디와 이 코드를 넣고 새 비밀번호를 정해요.</li>
+      <li>승인 뒤 24시간 안에 해야 하고, 코드는 한 번만 쓸 수 있어요.</li>
+    </ol>
+    <a class="button primary" href="/forgot/complete?username={{ username | urlencode }}">코드로 새 비밀번호 정하기</a>
+    <p class="switch"><a href="/login">로그인 화면으로</a></p>
+    {% else %}
+    <p class="message">아이디를 적으면 관리자에게 초기화 요청이 가고, 요청 코드가 나와요.</p>
+    <form method="post" action="/forgot" novalidate>
+      <div class="field">
+        <label for="username">아이디</label>
+        <input id="username" name="username" autocomplete="username" autocapitalize="off" spellcheck="false" required autofocus>
+      </div>
+      <button type="submit" class="primary">요청하고 코드 받기</button>
+    </form>
+    <p class="switch">이미 코드를 받았다면 <a href="/forgot/complete">코드로 새 비밀번호 정하기</a> · <a href="/login">로그인</a></p>
+    {% endif %}
+    {% elif mode == 'reset' %}
+    <h1 class="auth-title">코드로 새 비밀번호 정하기</h1>
+    <p class="message">관리자가 요청을 승인한 뒤에 할 수 있어요.</p>
+    {% if error %}<div class="banner-error" role="alert">{{ error }}</div>{% endif %}
+    <form method="post" action="/forgot/complete" novalidate>
+      <div class="field"><label for="username">아이디</label><input id="username" name="username" autocomplete="username" autocapitalize="off" spellcheck="false" value="{{ form.get('username', '') }}" required {{ 'autofocus' if not form.get('username') }}></div>
+      <div class="field"><label for="code">요청 코드</label><input id="code" name="code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="6" placeholder="예: K7P2QX" required {{ 'autofocus' if form.get('username') }}></div>
+      <div class="field"><label for="new_password">새 비밀번호</label><input id="new_password" name="new_password" type="password" autocomplete="new-password" required><span class="help">6자 이상</span></div>
+      <div class="field"><label for="new_password2">새 비밀번호 확인</label><input id="new_password2" name="new_password2" type="password" autocomplete="new-password" required></div>
+      <button type="submit" class="primary">새 비밀번호로 바꾸기</button>
+    </form>
+    <p class="switch">코드를 잃어버렸다면 <a href="/forgot">다시 요청</a> · <a href="/login">로그인</a></p>
+    {% else %}
+    {% if notice %}<div class="callout blue" role="status"><svg aria-hidden="true"><use href="#i-info"/></svg><div class="grow">{{ notice }}</div></div>{% endif %}
     {% if error %}<div class="banner-error" role="alert">{{ error }}</div>{% endif %}
     {% if mode == 'login' and no_users %}
     <div class="callout blue"><svg aria-hidden="true"><use href="#i-info"/></svg><div class="grow">아직 만든 계정이 없어요. <a href="/signup">회원가입</a>부터 해 주세요.</div></div>
@@ -57,10 +99,11 @@
     </form>
 
     {% if mode == 'login' %}
-    <p class="switch">처음이라면 <a href="/signup">회원가입</a> · 비밀번호를 잊었으면 관리자에게 초기화를 부탁해 주세요.</p>
+    <p class="switch">처음이라면 <a href="/signup">회원가입</a> · <a href="/forgot">비밀번호를 잊었어요</a></p>
     {% else %}
     <p class="switch">이미 계정이 있다면 <a href="/login">로그인</a></p>
     {% endif %}
+    {% endif %}{# forgot #}
   </div>
   </div>
 </div>

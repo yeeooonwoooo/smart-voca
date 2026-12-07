@@ -7,6 +7,9 @@
 # 앱이 시작될 때 Database.init()이 CREATE TABLE IF NOT EXISTS로 테이블을 만들어서, 빈 DB에서도 시작할 수 있다.
 # 2026-12-02 v2 - study_log에 english를 두고 word_id는 단어 삭제 시 NULL로 (단어를 지워도 암기 이력은 남게, VOCA-FR-002)
 # 2026-12-02 v3 - study_day_words.is_review: 그날 단어 중 복습으로 섞은 단어 표시 (VOCA-FR-013)
+# 2026-12-08 v7 - password_reset_requests에 code_hash·approved_at·used_at·attempts: 요청 코드로 본인이 새 비밀번호를 정한다 (_migrate_v6_to_v7)
+# 2026-12-08 v6 - password_reset_requests: 비밀번호 초기화 요청 (사용자가 요청 → 관리자가 초기화). 새 테이블이라 CREATE IF NOT EXISTS로 올라간다
+# 2026-12-08 v5 - users.avatar_color, avatar_text, bio: 프로필 꾸미기 (아바타 색·글자, 한 줄 소개). 예전 DB는 _migrate_v4_to_v5가 열을 더한다
 # 2026-12-07 v4 - starred_words: 사람마다 별표한 단어 (어렵거나 중요한 단어 따로 보기). 새 테이블이라 CREATE IF NOT EXISTS만으로 올라간다
 
 from __future__ import annotations
@@ -16,7 +19,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 7
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -26,7 +29,10 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash TEXT NOT NULL,
     role TEXT NOT NULL CHECK (role IN ('admin', 'user')),
     is_public INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    avatar_color TEXT NOT NULL DEFAULT 'lime',
+    avatar_text TEXT NOT NULL DEFAULT '',
+    bio TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS words (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -118,6 +124,16 @@ CREATE TABLE IF NOT EXISTS starred_words (
     created_at TEXT NOT NULL,
     PRIMARY KEY (user_id, word_id)
 );
+CREATE TABLE IF NOT EXISTS password_reset_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    handled_at TEXT,
+    code_hash TEXT NOT NULL DEFAULT '',
+    approved_at TEXT,
+    used_at TEXT,
+    attempts INTEGER NOT NULL DEFAULT 0
+);
 CREATE INDEX IF NOT EXISTS idx_quiz_items_user_word ON quiz_items (user_id, word_id);
 CREATE INDEX IF NOT EXISTS idx_quiz_sessions_user_day ON quiz_sessions (user_id, day);
 CREATE INDEX IF NOT EXISTS idx_study_log_user_day ON study_log (user_id, day);
@@ -125,7 +141,7 @@ CREATE INDEX IF NOT EXISTS idx_study_log_user_day ON study_log (user_id, day);
 
 TABLES = (
     "users", "words", "study_progress", "study_cycle", "study_days",
-    "study_day_words", "study_log", "quiz_sessions", "quiz_items", "settings", "starred_words",
+    "study_day_words", "study_log", "quiz_sessions", "quiz_items", "settings", "starred_words", "password_reset_requests",
 )
 
 
@@ -148,6 +164,10 @@ class Database:
                 _migrate_v1_to_v2(conn)
             if 1 <= version < 3:
                 _migrate_v2_to_v3(conn)
+            if 1 <= version < 5:
+                _migrate_v4_to_v5(conn)
+            if 6 <= version < 7:
+                _migrate_v6_to_v7(conn)
             conn.executescript(SCHEMA)
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
@@ -187,6 +207,24 @@ def _migrate_v1_to_v2(conn: sqlite3.Connection) -> None:
         " FROM study_log_v1 l LEFT JOIN words w ON w.id = l.word_id"
     )
     conn.execute("DROP TABLE study_log_v1")
+
+
+def _migrate_v6_to_v7(conn: sqlite3.Connection) -> None:
+    """초기화 요청 표에 요청 코드·승인·사용·시도 횟수 열을 더한다 (v6 표가 있을 때만)."""
+    columns = [row[1] for row in conn.execute("PRAGMA table_info(password_reset_requests)")]
+    for name, ddl in (("code_hash", "TEXT NOT NULL DEFAULT ''"), ("approved_at", "TEXT"), ("used_at", "TEXT"),
+                      ("attempts", "INTEGER NOT NULL DEFAULT 0")):
+        if columns and name not in columns:
+            conn.execute(f"ALTER TABLE password_reset_requests ADD COLUMN {name} {ddl}")
+
+
+def _migrate_v4_to_v5(conn: sqlite3.Connection) -> None:
+    """users에 프로필 열(아바타 색·글자, 한 줄 소개)을 더한다. 이미 있으면 건너뛴다."""
+    columns = [row[1] for row in conn.execute("PRAGMA table_info(users)")]
+    for name, ddl in (("avatar_color", "TEXT NOT NULL DEFAULT 'lime'"), ("avatar_text", "TEXT NOT NULL DEFAULT ''"),
+                      ("bio", "TEXT NOT NULL DEFAULT ''")):
+        if name not in columns:
+            conn.execute(f"ALTER TABLE users ADD COLUMN {name} {ddl}")
 
 
 def _migrate_v2_to_v3(conn: sqlite3.Connection) -> None:

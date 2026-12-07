@@ -5,12 +5,13 @@
 {# 2026-12-02 - 학습 진척 통계(VOCA-FR-031~034)와 PDF 보고서(작업계획 D-3). 값은 모두 DB 이력에서 계산한다 #}
 <div class="doc-icon" aria-hidden="true"><svg><use href="#i-chart"/></svg></div>
 {% if viewing %}
-<p class="message"><a href="/ranking">순위표</a> / {{ viewing.display_name }}</p>
+<p class="message"><a href="/#ranking">순위표</a> / {{ viewing.display_name }}</p>
 <h1 class="doc-title">{{ viewing.display_name }}님의 학습 현황</h1>
 <div class="callout blue"><svg aria-hidden="true"><use href="#i-lock"/></svg><div class="grow">{{ viewing.display_name }}님이 공개한 학습 현황이에요. 보기만 할 수 있어요.</div></div>
 {% else %}
 <h1 class="doc-title">학습 현황</h1>
 <p class="doc-sub">지금까지 공부한 기록과 시험 정답률을 한눈에 봐요.</p>
+{% include "_records_tabs.html" %}
 {% endif %}
 
 <div class="stat-grid">

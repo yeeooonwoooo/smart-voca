@@ -154,7 +154,11 @@ class FlowTest(unittest.TestCase):
         self.assertIn("오늘 할 일", home)
         self.assertIn('href="/today"', home)
         today_page = self.client.get("/today").get_data(as_text=True)
-        self.assertIn("word-list", today_page)
+        # 2026-12-08: 오늘의 단어 화면의 목록은 기출 단어장 '오늘의 단어' 탭으로 옮겼다
+        self.assertNotIn("word-list", today_page)
+        self.assertIn('href="/words?view=today"', today_page)
+        words_today = self.client.get("/words?view=today").get_data(as_text=True)
+        self.assertEqual(words_today.count('class="know"'), 30)
         # 공부 완료 후에는 오늘의 단어 화면으로 돌아온다
         response = self.client.post("/today/study-done")
         self.assertTrue(response.headers["Location"].endswith("/today"))
@@ -334,8 +338,8 @@ class FlowTest(unittest.TestCase):
         self.assertIn('id="flash"', text)
         self.assertNotIn('id="word-list"', text)
         self.assertIn("TODAY_WORDS", text)
-        # 오늘의 단어 화면과 같은 목록을 쓴다
-        self.assertIn('href="/study/cards"', self.client.get("/today").get_data(as_text=True))
+        # 2026-12-08: 오늘의 단어 화면에서 '카드 모드' 버튼은 뺐다 (같은 낱말카드라서). 주소는 남겨 둔다
+        self.assertNotIn('href="/study/cards"', self.client.get("/today").get_data(as_text=True))
 
 
     # --- 문제 수 고르기 (VOCA-FR-021, 2026-12-02) ---

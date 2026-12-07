@@ -297,11 +297,14 @@ class AuthTest(unittest.TestCase):
         self.setup_admin()
         student = self.app.test_client()
         self.signup(student, "student1")
-        by_english = student.get("/words?q=WORD011").get_data(as_text=True)
-        self.assertIn("word011", by_english)
+        # 2026-12-08: 기출 단어장은 배운 단어만 보여 준다. 오늘의 단어를 받은 뒤 그 단어로 찾는다
+        learned = student.get("/words").get_data(as_text=True)
+        first, second = re.findall(r'class="en" lang="en">(word\d+)', learned)[:2]
+        by_english = student.get(f"/words?q={first.upper()}").get_data(as_text=True)
+        self.assertIn(first, by_english)
         self.assertIn("1개 찾음", by_english)
-        by_meaning = student.get("/words?q=대체012").get_data(as_text=True)
-        self.assertIn("word012", by_meaning)
+        by_meaning = student.get(f"/words?q=대체{second[4:]}").get_data(as_text=True)
+        self.assertIn(second, by_meaning)
         token = self.token(student)
         self.assertEqual(student.post("/admin/words/delete", data={"csrf_token": token, "english": "word001", "confirm": "word001"}).status_code, 403)
         self.assertEqual(student.post("/admin/words/import", data={"csrf_token": token}).status_code, 403)
@@ -372,6 +375,104 @@ class AuthTest(unittest.TestCase):
         self.assertNotIn("password=", source)
         self.assertTrue(all(item[3].startswith(("scrypt:", "pbkdf2:")) for item in DEMO_ACCOUNTS))
 
+    def test_password_reset_from_account_page(self) -> None:
+        # 2026-12-08: 로그인한 사람이 요청 → 관리자 승인 → 내 계정에서 지금 비밀번호 없이 새 비밀번호를 정한다
+        self.setup_admin()
+        student = self.app.test_client()
+        self.signup(student, "student1")
+        page = student.post("/account/reset-request", data={"csrf_token": self.token(student)}, follow_redirects=True)
+        self.assertIn("초기화를 요청했어요", page.get_data(as_text=True))
+        self.assertIn("관리자 승인 대기 중", student.get("/account").get_data(as_text=True))
+        # 승인 전에는 새 비밀번호를 정할 수 없다
+        early = student.post("/account/reset-complete", data={"csrf_token": self.token(student), "new_password": "newpass1",
+                                                              "new_password2": "newpass1"}, follow_redirects=True)
+        self.assertIn("아직 관리자가 승인하지 않았어요", early.get_data(as_text=True))
+        # 학생은 승인할 수 없다
+        self.assertEqual(student.post("/admin/users/student1/reset-approve", data={"csrf_token": self.token(student)}).status_code, 403)
+        # 관리자: 메뉴 숫자, 승인 버튼. 승인하면 숫자가 사라진다
+        self.assertIn('class="count-badge"', self.client.get("/").get_data(as_text=True))
+        self.assertIn('action="/admin/users/student1/reset-approve"', self.client.get("/admin/users").get_data(as_text=True))
+        self.client.post("/admin/users/student1/reset-approve", data={"csrf_token": self.token()})
+        self.assertNotIn('class="count-badge"', self.client.get("/").get_data(as_text=True))
+        self.assertIn("승인됨", self.client.get("/admin/users").get_data(as_text=True))
+        # 학생: 내 계정에 '새 비밀번호 정하기'가 나오고, 바꾸면 요청이 닫힌다
+        self.assertIn('action="/account/reset-complete"', student.get("/account").get_data(as_text=True))
+        done = student.post("/account/reset-complete", data={"csrf_token": self.token(student), "new_password": "newpass1",
+                                                             "new_password2": "newpass1"}, follow_redirects=True)
+        self.assertIn("새 비밀번호로 바꿨어요", done.get_data(as_text=True))
+        self.assertIsNotNone(self.users.authenticate("student1", "newpass1"))
+        self.assertEqual(self.users.pending_resets(), [])
+
+    def test_password_reset_with_code_before_login(self) -> None:
+        # 로그인하지 못하는 사람: 아이디로 요청 → 요청 코드 → 관리자 승인 → 아이디 + 코드로 새 비밀번호
+        self.setup_admin()
+        student = self.app.test_client()
+        self.signup(student, "student1")
+        visitor = self.app.test_client()
+        self.assertIn('href="/forgot"', visitor.get("/login").get_data(as_text=True))
+        page = visitor.post("/forgot", data={"username": "Student1"}).get_data(as_text=True)
+        code = re.search(r'<strong lang="en">([A-Z0-9]{6})</strong>', page).group(1)
+        # 없는 아이디도 똑같이 코드가 나온다 (아이디가 있는지 알려 주지 않는다)
+        self.assertRegex(visitor.post("/forgot", data={"username": "nobody"}).get_data(as_text=True), r'<strong lang="en">[A-Z0-9]{6}</strong>')
+        self.assertEqual([item["username"] for item in self.users.pending_resets()], ["student1"])
+
+        def complete(code_value, password="newpass1"):
+            return visitor.post("/forgot/complete", data={"username": "student1", "code": code_value,
+                                                          "new_password": password, "new_password2": password})
+        self.assertIn("아직 관리자가 승인하지 않았어요", complete(code).get_data(as_text=True))
+        self.client.post("/admin/users/student1/reset-approve", data={"csrf_token": self.token()})
+        wrong = complete("ZZZZZZ")
+        self.assertEqual(wrong.status_code, 400)
+        self.assertIn("아이디나 요청 코드가 맞지 않아요", wrong.get_data(as_text=True))
+        ok = complete(code.lower())  # 소문자로 넣어도 된다
+        self.assertIn("새 비밀번호로 로그인해 주세요", ok.get_data(as_text=True))
+        self.assertIsNotNone(self.users.authenticate("student1", "newpass1"))
+        # 코드는 한 번만 쓸 수 있다
+        self.assertIn("아이디나 요청 코드가 맞지 않아요", complete(code, "other123").get_data(as_text=True))
+
+    def test_password_reset_code_limits(self) -> None:
+        # 5번 틀리면 요청이 닫히고, 승인 후 24시간이 지나면 만료된다
+        self.setup_admin()
+        student = self.app.test_client()
+        self.signup(student, "student1")
+        self.users.request_reset("student1")
+        self.users.approve_reset("student1")
+        for _ in range(4):
+            with self.assertRaises(UserError):
+                self.users.complete_reset("student1", "ZZZZZZ", "newpass1")
+        with self.assertRaisesRegex(UserError, "5번 틀려서"):
+            self.users.complete_reset("student1", "ZZZZZZ", "newpass1")
+        self.assertEqual(self.users.pending_resets(), [])
+        code = self.users.request_reset("student1")
+        self.users.approve_reset("student1")
+        with self.db.connect() as conn:
+            conn.execute("UPDATE password_reset_requests SET approved_at = '2000-01-01T00:00:00+09:00' WHERE handled_at IS NULL")
+        self.assertEqual(self.users.reset_status("student1"), "expired")
+        with self.assertRaisesRegex(UserError, "만료"):
+            self.users.complete_reset("student1", code, "newpass1")
+        # 관리자가 임시 비밀번호를 직접 만들면 요청도 닫힌다 (예비 방법)
+        self.client.post("/admin/users/student1/reset", data={"csrf_token": self.token()})
+        self.assertEqual(self.users.pending_resets(), [])
+
+    def test_profile_can_be_customized(self) -> None:
+        # 2026-12-08: 프로필 꾸미기 — 이름, 아바타 색·글자(2자), 한 줄 소개(40자)
+        self.setup_admin()
+        token = self.token()
+        response = self.client.post("/account/profile", data={
+            "csrf_token": token, "display_name": "선생님", "avatar_color": "sky", "avatar_text": "ABC",
+            "bio": "  하루   30단어   도전 중!  " + "가" * 50,
+        }, follow_redirects=True)
+        self.assertIn("프로필을 저장했어요", response.get_data(as_text=True))
+        user = self.users.get("teacher")
+        self.assertEqual((user["display_name"], user["avatar_color"], user["avatar_text"]), ("선생님", "sky", "AB"))
+        self.assertTrue(user["bio"].startswith("하루 30단어 도전 중!"))
+        self.assertEqual(len(user["bio"]), 40)
+        home = self.client.get("/").get_data(as_text=True)
+        self.assertIn('class="avatar av-sky">AB</span>', home)
+        self.assertIn("하루 30단어 도전 중!", home)
+        bad = self.client.post("/account/profile", data={"csrf_token": token, "avatar_color": "black"}, follow_redirects=True)
+        self.assertIn("아바타 색이 올바르지 않습니다", bad.get_data(as_text=True))
+
     def test_settings_page_saves_values_and_public_flag(self) -> None:
         self.setup_admin()
         token = self.token()
@@ -384,11 +485,18 @@ class AuthTest(unittest.TestCase):
         self.assertIn("설정을 저장했어요", response.get_data(as_text=True))
         from settings_store import get_settings
         user = self.users.get("teacher")
-        self.assertEqual(get_settings(self.db, user["id"]), {"daily_size": 15, "review_ratio": 40, "quiz_size": 10, "quiz_mode": "ox"})
+        # 2026-12-08: 시험 기본값은 설정 화면에서 뺐다. 보내도 바뀌지 않는다
+        self.assertEqual(get_settings(self.db, user["id"]), {"daily_size": 15, "review_ratio": 40, "quiz_size": 20, "quiz_mode": "mixed"})
+        self.assertNotIn('name="quiz_mode"', self.client.get("/settings").get_data(as_text=True))
         self.assertEqual(user["is_public"], 1)
-        # 시험 시작 화면 기본값과 오늘의 단어 수가 설정을 따른다
-        self.assertIn('"size": 10', self.client.get("/quiz?kind=daily").get_data(as_text=True))
+        # 시험 화면에서 고른 문제 수·형식이 다음 기본값으로 저장된다 (VOCA-FR-062)
         self.client.get("/today")
+        started = self.client.post("/api/quiz/start", json={"kind": "daily", "size": 10, "mode": "ox"},
+                                   headers={"X-CSRF-Token": token})
+        self.assertEqual(started.status_code, 200, started.get_data(as_text=True))
+        self.assertEqual(get_settings(self.db, user["id"])["quiz_size"], 10)
+        self.assertEqual(get_settings(self.db, user["id"])["quiz_mode"], "ox")
+        self.assertIn('"size": 10', self.client.get("/quiz?kind=daily").get_data(as_text=True))
         self.assertEqual(len(self.today_words("teacher")["words"]), 15)
         bad = self.client.post(
             "/settings", data={"csrf_token": token, "daily_size": "500", "review_ratio": "20", "quiz_size": "20", "quiz_mode": "mixed"},
@@ -403,7 +511,9 @@ class AuthTest(unittest.TestCase):
         hidden = self.app.test_client()
         self.signup(hidden, "student2")
         self.users.set_public("student1", True)
-        page = self.client.get("/ranking").get_data(as_text=True)
+        # 2026-12-08: 순위표는 홈 맨 아래로 옮겼다. 예전 주소는 그 자리로 보낸다
+        self.assertEqual(self.client.get("/ranking").headers["Location"], "/#ranking")
+        page = self.client.get("/").get_data(as_text=True).split('id="ranking"', 1)[1]
         self.assertIn("student1", page)
         self.assertIn("teacher", page)  # 나는 비공개여도 보인다
         self.assertNotIn("student2", page)
@@ -425,7 +535,7 @@ class AuthTest(unittest.TestCase):
         client = app.test_client()
         password = os.environ["SMARTVOCA_DEMO_USER_PASSWORD"]
         self.assertEqual(client.post("/login", data={"username": "demo2", "password": password}).status_code, 302)
-        page = client.get("/ranking").get_data(as_text=True)
+        page = client.get("/").get_data(as_text=True).split('id="ranking"', 1)[1]
         self.assertIn("demo1", page)
         self.assertEqual(client.get("/users/demo1/stats").status_code, 200)
 

@@ -1,43 +1,58 @@
 {% extends "base.html" %}
-{% block title %}{{ '별표 단어' if view == 'starred' else '기출 단어장' }}{% endblock %}
+{% block title %}기출 단어장{% endblock %}
 {% block content %}
 {# 2026-12-02 - 모든 사용자용 단어장 찾아보기 (조회·검색 전용, VOCA-FR-002·004). 고치기는 관리자 단어장 관리에서 #}
 {# 2026-12-07 - 이름을 '기출 단어장'으로 바꾸고, 별표 버튼과 '별표 단어' 탭을 더했다 (VOCA-FR-071·072 후보) #}
-{% set base = '/words?view=starred' if view == 'starred' else '/words?view=all' %}
+{# 2026-12-08 - 전체 2000개 대신 지금까지 배운 단어만. 오늘의 단어 화면의 목록을 '오늘의 단어' 탭으로 옮겼다 #}
+{% set base = '/words?view=' ~ view %}
 <div class="doc-icon" aria-hidden="true"><svg><use href="#{{ 'i-star' if view == 'starred' else 'i-book' }}"/></svg></div>
 <h1 class="doc-title">기출 단어장</h1>
-<p class="message">시험에 자주 나오는 주요 영단어 {{ all_count }}개예요. 어렵거나 중요한 단어는 ☆를 눌러 별표해 두고 따로 모아 볼 수 있어요.</p>
+<p class="message">지금까지 배운 단어 {{ learned_count }}개를 모아 봤어요. 어렵거나 중요한 단어는 ☆를 눌러 표시하세요.</p>
 
 <nav class="tabs" aria-label="단어 고르기">
-  <a href="/words" class="{{ 'active' if view == 'all' }}" {{ 'aria-current=page' if view == 'all' }}>전체 <span class="count">{{ all_count }}</span></a>
+  <a href="/words?view=today" class="{{ 'active' if view == 'today' }}" {{ 'aria-current=page' if view == 'today' }}>오늘의 단어</a>
+  <a href="/words" class="{{ 'active' if view == 'learned' }}" {{ 'aria-current=page' if view == 'learned' }}>배운 단어 <span class="count">{{ learned_count }}</span></a>
   <a href="/words?view=starred" class="{{ 'active' if view == 'starred' }}" {{ 'aria-current=page' if view == 'starred' }}>★ 별표 단어 <span class="count" data-star-count>{{ starred_count }}</span></a>
 </nav>
 
 <form class="toolbar-row" method="get" action="/words">
   <input type="hidden" name="view" value="{{ view }}">
-  <input type="search" name="q" value="{{ query }}" placeholder="영어나 뜻으로 찾기" aria-label="단어 찾기" {{ 'autofocus' if view == 'all' }}>
+  <input type="search" name="q" value="{{ query }}" placeholder="영어나 뜻으로 찾기" aria-label="단어 찾기">
   <button type="submit">찾기</button>
   {% if query %}<a class="button ghost" href="{{ base }}">전체 보기</a>{% endif %}
-  {% if view == 'starred' and starred_count %}<span class="grow"></span><a class="button primary" href="/quiz?kind=starred">별표 단어로 시험 보기</a>{% endif %}
+  <label class="toggle"><input type="checkbox" id="hide-meaning"> 뜻 가리기</label>
+  <span class="grow"></span>
+  {% if view == 'today' %}<a class="button" href="/today">카드로 외우기</a>{% endif %}
+  {% if view == 'starred' and starred_count %}<a class="button primary" href="/quiz?kind=starred">별표 단어로 시험 보기</a>{% endif %}
 </form>
 
 {% if view == 'starred' and not starred_count %}
-<div class="callout blue"><svg aria-hidden="true"><use href="#i-star"/></svg><div class="grow"><strong>아직 별표한 단어가 없어요</strong><p>단어 옆의 ☆를 누르면 여기에 모여요. 오늘의 단어, 낱말카드, 오답노트에서도 별표할 수 있어요.</p></div><a class="button" href="/words">전체 단어 보기</a></div>
+<div class="callout blue"><svg aria-hidden="true"><use href="#i-star"/></svg><div class="grow"><strong>아직 별표한 단어가 없어요</strong><p>단어 옆의 ☆를 누르면 여기에 모여요. 낱말카드, 오답노트에서도 별표할 수 있어요.</p></div><a class="button" href="/words">배운 단어 보기</a></div>
+{% elif view == 'learned' and not learned_count %}
+<div class="callout blue"><svg aria-hidden="true"><use href="#i-book"/></svg><div class="grow"><strong>아직 배운 단어가 없어요</strong><p>오늘의 단어를 받으면 여기에 차곡차곡 쌓여요.</p></div><a class="button primary" href="/today">오늘의 단어 보기</a></div>
 {% else %}
-<p class="message" style="font-size:14px;margin-bottom:6px">{{ total }}개{% if query %} 찾음{% endif %}{% if view == 'starred' %} · 최근에 별표한 순서{% endif %}</p>
+<p class="message" style="font-size:14px;margin-bottom:6px">{{ total }}개{% if query %} 찾음{% endif %}{% if view == 'learned' %} · 최근에 배운 순서{% elif view == 'starred' %} · 최근에 별표한 순서{% endif %}</p>
 <div class="table-wrap">
-<table class="wide">
-  <tr><th class="star-cell"><span class="sr-only">별표</span></th><th>영어</th><th>뜻</th><th>발음</th><th>예문</th></tr>
-  {% for word in words %}
+<table class="wide" id="word-table">
   <tr>
-    <td class="star-cell"><button type="button" class="star" data-star="{{ word.english }}" aria-pressed="{{ 'true' if word.key in starred else 'false' }}" aria-label="{{ word.english }} 별표"></button></td>
-    <td class="en" lang="en">{{ word.english }}</td>
-    <td>{{ word.meaning_text }}</td>
+    <th class="star-cell"><span class="sr-only">별표</span></th><th>영어</th><th>뜻</th><th>발음</th><th>예문</th>
+    {% if view == 'today' %}<th class="know-cell">외웠어요</th>{% else %}<th>배운 날</th>{% endif %}
+  </tr>
+  {% for word in words %}
+  <tr class="{{ 'known-row' if view == 'today' and word.known }}">
+    <td class="star-cell"><button type="button" class="star" data-star="{{ word.english }}" aria-pressed="{{ 'true' if word.starred else 'false' }}" aria-label="{{ word.english }} 별표"></button></td>
+    <td class="en" lang="en">{{ word.english }}{% if word.review %} <span class="tag blue">복습</span>{% endif %}</td>
+    <td class="meaning" tabindex="0">{{ word.meaning_text }}</td>
     <td class="message" style="font-family:var(--font-ipa);font-size:13px">{{ word.pronunciation or '-' }}</td>
     <td class="message" lang="en" style="font-size:14px">{{ word.example or '-' }}</td>
+    {% if view == 'today' %}
+    <td class="know-cell"><button type="button" class="know" data-know="{{ word.english }}" aria-pressed="{{ 'true' if word.known else 'false' }}" aria-label="{{ word.english }} 외웠어요" title="외웠어요"><span>외웠어요</span></button></td>
+    {% else %}
+    <td class="num">{% if word.first_day %}<a href="/calendar/{{ word.first_day }}">{{ word.day_number }}일차</a>{% else %}-{% endif %}</td>
+    {% endif %}
   </tr>
   {% else %}
-  <tr><td colspan="5" class="message">찾는 단어가 없어요.</td></tr>
+  <tr><td colspan="6" class="message">찾는 단어가 없어요.</td></tr>
   {% endfor %}
 </table>
 </div>
@@ -49,4 +64,36 @@
   {% if page < pages %}<a class="button ghost" href="{{ base }}&q={{ query | urlencode }}&page={{ page + 1 }}">다음 ›</a>{% endif %}
 </nav>
 {% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+  // 뜻 가리기: 뜻 칸을 가렸다가, 누르면 그 칸만 보여 준다
+  const wordTable = document.getElementById("word-table");
+  const hideToggle = document.getElementById("hide-meaning");
+  if (wordTable && hideToggle) {
+    hideToggle.addEventListener("change", () => {
+      wordTable.classList.toggle("hide-meaning-table", hideToggle.checked);
+      wordTable.querySelectorAll(".meaning.reveal").forEach((cell) => cell.classList.remove("reveal"));
+    });
+    wordTable.addEventListener("click", (event) => {
+      const cell = event.target.closest(".meaning");
+      if (cell && wordTable.classList.contains("hide-meaning-table")) cell.classList.toggle("reveal");
+    });
+  }
+  // 오늘의 단어 탭: 외웠어요 표시를 바로 저장한다 (오늘의 단어 화면·낱말카드와 같은 기록)
+  wordTable?.addEventListener("click", async (event) => {
+    const button = event.target.closest(".know[data-know]");
+    if (!button) return;
+    const known = button.getAttribute("aria-pressed") !== "true";
+    button.setAttribute("aria-pressed", String(known));
+    button.closest("tr").classList.toggle("known-row", known);
+    try {
+      await api((init) => fetch("/api/today/known", init), { method: "POST", body: { english: button.dataset.know, known } });
+    } catch (error) {
+      button.setAttribute("aria-pressed", String(!known));
+      button.closest("tr").classList.toggle("known-row", !known);
+      window.alert(`저장하지 못했어요: ${error.message}`);
+    }
+  });
+</script>
 {% endblock %}

@@ -19,6 +19,7 @@ import threading
 import webbrowser
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Callable
 
 import config
@@ -27,15 +28,17 @@ from flask import Flask, abort, flash, g, jsonify, redirect, render_template, re
 from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
 
 from daily import DAILY_SIZE, QUIZ_SIZE
-from quiz import QUIZ_MODE_LABELS
 from report import ReportError
 from web_service import KIND_LABELS, ServiceError, VocaService, type_accuracy, week_range
 from config import BUNDLED_BOOK_PATH
 from db import Database
 from demo_accounts import ensure_demo_accounts
-from settings_store import QUIZ_MODE_CHOICES, QUIZ_SIZE_CHOICES, save_settings
+from settings_store import save_settings
 from stats_store import TOP_WRONG_CHOICES, leaderboard
-from user_store import ROLE_ADMIN, ROLE_USER, UserError, UserStore, load_secret_key
+from user_store import (
+    AVATAR_COLORS, BIO_MAX, RESET_CODE_ALPHABET, RESET_CODE_LENGTH, RESET_VALID_HOURS, ROLE_ADMIN, ROLE_USER, UserError,
+    UserStore, load_secret_key,
+)
 from word_store import (
     REVIEW_STATUSES, STATUS_REVIEWED, UPLOAD_MAX_BYTES, WordFileError, delete_word, import_words, list_words,
     parse_upload_csv, save_word, seed_words,
@@ -43,7 +46,9 @@ from word_store import (
 
 WORDS_PER_PAGE = 50
 # 로그인 없이 열 수 있는 화면
-PUBLIC_ENDPOINTS = {"home_page", "login_page", "login_submit", "signup_page", "signup_submit", "setup_page", "static"}
+# 2026-12-08: forgot_page·forgot_submit — 로그인하지 못한 사람도 비밀번호 초기화를 요청할 수 있어야 한다
+PUBLIC_ENDPOINTS = {"home_page", "login_page", "login_submit", "signup_page", "signup_submit", "setup_page", "static",
+                    "forgot_page", "forgot_submit", "forgot_complete_page", "forgot_complete_submit"}
 HOST = "127.0.0.1"
 PORT = 5000
 
@@ -137,6 +142,14 @@ def create_app(
         return session["csrf"]
 
     app.jinja_env.globals["csrf_token"] = csrf_token
+
+    @app.context_processor
+    def reset_request_badge():
+        # 2026-12-08: 관리자에게만, 처리 안 된 비밀번호 초기화 요청 수 (메뉴에 숫자로 표시)
+        user = getattr(g, "user", None)
+        if not user or user.get("role") != ROLE_ADMIN:
+            return {"pending_reset_count": 0}
+        return {"pending_reset_count": sum(1 for item in users.pending_resets() if item["status"] == "pending")}
     # 화면 문구의 '하루 N단어'가 daily.py의 숫자를 따라가도록 템플릿에 넘긴다
     app.jinja_env.globals["daily_size"] = DAILY_SIZE
 
@@ -259,14 +272,101 @@ def create_app(
     def account_page():
         if single_user:
             abort(404)
-        return render_template("account.html", active="account")
+        return render_template("account.html", active="account", avatar_colors=AVATAR_COLORS, bio_max=BIO_MAX,
+                               reset_status=users.reset_status(g.user["username"]))
 
     @app.post("/account/profile")
     def account_profile():
+        # 2026-12-08: 프로필 꾸미기. 이름, 아바타 색·글자, 한 줄 소개를 한 번에 저장한다
+        form = request.form
         with lock:
-            users.update(g.user["username"], display_name=request.form.get("display_name", ""))
-        flash("이름을 바꿨어요.")
+            try:
+                users.update_profile(
+                    g.user["username"], display_name=form.get("display_name", ""),
+                    avatar_color=form.get("avatar_color", "lime"), avatar_text=form.get("avatar_text", ""),
+                    bio=form.get("bio", ""),
+                )
+            except UserError as error:
+                flash(str(error), "error")
+                return redirect(url_for("account_page"))
+        flash("프로필을 저장했어요.")
         return redirect(url_for("account_page"))
+
+    # --- 비밀번호 초기화 요청 (2026-12-08, 요청 코드 방식) ---
+    # 요청 → 관리자 승인 → 본인이 새 비밀번호를 정한다. 관리자는 새 비밀번호를 모른다.
+    # 로그인한 사람은 내 계정 화면에서, 로그인 못 하는 사람은 /forgot에서 요청 코드로 진행한다.
+
+    @app.post("/account/reset-request")
+    def account_reset_request():
+        if single_user:
+            abort(404)
+        with lock:
+            users.request_reset(g.user["username"])
+        flash("관리자에게 비밀번호 초기화를 요청했어요. 승인되면 이 화면에서 새 비밀번호를 정할 수 있어요.")
+        return redirect(url_for("account_page"))
+
+    @app.post("/account/reset-complete")
+    def account_reset_complete():
+        # 로그인한 본인이라 요청 코드는 묻지 않는다. 관리자가 승인한 요청이 있어야 한다
+        if single_user:
+            abort(404)
+        form = request.form
+        if form.get("new_password", "") != form.get("new_password2", ""):
+            flash("새 비밀번호 확인이 맞지 않습니다.", "error")
+            return redirect(url_for("account_page"))
+        with lock:
+            try:
+                users.complete_reset(g.user["username"], None, form.get("new_password", ""))
+            except UserError as error:
+                flash(str(error), "error")
+                return redirect(url_for("account_page"))
+        flash("새 비밀번호로 바꿨어요.")
+        return redirect(url_for("account_page"))
+
+    @app.get("/forgot")
+    def forgot_page():
+        if single_user or g.user:
+            return redirect(url_for("account_page" if g.user else "home_page"))
+        return render_template("auth.html", mode="forgot")
+
+    @app.post("/forgot")
+    def forgot_submit():
+        # 없는 아이디여도 똑같이 코드를 보여 줘서, 아이디가 있는지 드러내지 않는다 (그 코드는 어디에도 쓸 수 없다)
+        if single_user:
+            return redirect(url_for("home_page"))
+        username = request.form.get("username", "").strip().lower()
+        with lock:
+            if username and users.get(username) is not None:
+                code = users.request_reset(username)
+            else:
+                code = "".join(secrets.choice(RESET_CODE_ALPHABET) for _ in range(RESET_CODE_LENGTH))
+        return render_template("auth.html", mode="forgot", code=code, username=username)
+
+    @app.get("/forgot/complete")
+    def forgot_complete_page():
+        if single_user or g.user:
+            return redirect(url_for("account_page" if g.user else "home_page"))
+        return render_template("auth.html", mode="reset", form={"username": request.args.get("username", "")})
+
+    @app.post("/forgot/complete")
+    def forgot_complete_submit():
+        if single_user:
+            return redirect(url_for("home_page"))
+        form = request.form
+        username = form.get("username", "").strip().lower()
+        error = None
+        if form.get("new_password", "") != form.get("new_password2", ""):
+            error = "새 비밀번호 확인이 맞지 않습니다."
+        else:
+            with lock:
+                try:
+                    users.complete_reset(username, form.get("code", ""), form.get("new_password", ""))
+                except UserError as exc:
+                    error = str(exc)
+        if error:
+            return render_template("auth.html", mode="reset", error=error, form={"username": username}), 400
+        return render_template("auth.html", mode="login", notice="새 비밀번호를 정했어요. 새 비밀번호로 로그인해 주세요.",
+                               form={"username": username}, next="", no_users=False)
 
     @app.post("/account/password")
     def account_password():
@@ -289,18 +389,13 @@ def create_app(
     def settings_page():
         if single_user:
             abort(404)
-        return render_template(
-            "settings.html", active="settings", settings=current().settings(),
-            size_choices=QUIZ_SIZE_CHOICES, mode_choices=QUIZ_MODE_CHOICES, mode_labels=QUIZ_MODE_LABELS,
-        )
+        return render_template("settings.html", active="settings", settings=current().settings())
 
     @app.post("/settings")
     def settings_save():
         form = request.form
-        values = {
-            "daily_size": form.get("daily_size", ""), "review_ratio": form.get("review_ratio", ""),
-            "quiz_size": form.get("quiz_size", ""), "quiz_mode": form.get("quiz_mode", ""),
-        }
+        # 2026-12-08: 시험 기본값은 설정 화면에서 뺐다 (시험 화면에서 고른 값이 기본값으로 저장된다)
+        values = {"daily_size": form.get("daily_size", ""), "review_ratio": form.get("review_ratio", "")}
         with lock:
             try:
                 save_settings(db, g.user["id"], values)
@@ -315,9 +410,10 @@ def create_app(
 
     @app.get("/ranking")
     def ranking_page():
+        # 2026-12-08: 순위표는 홈 맨 아래(#ranking)로 옮겼다. 예전 주소로 와도 그 자리로 보낸다
         if single_user:
             abort(404)
-        return render_template("ranking.html", active="ranking", board=leaderboard(db, g.user["id"]), me=g.user)
+        return redirect("/#ranking")
 
     @app.get("/users/<username>/stats")
     def user_stats_page(username: str):
@@ -356,7 +452,9 @@ def create_app(
         with lock:
             for user in users.list_users():
                 rows.append({**user, **service_for(user).learning_summary()})
-        return render_template("admin_users.html", active="admin_users", rows=rows)
+            resets = users.pending_resets()
+        return render_template("admin_users.html", active="admin_users", rows=rows, resets=resets,
+                               reset_names={item["username"] for item in resets})
 
     @app.post("/admin/users/<username>/reset")
     @admin_required
@@ -364,10 +462,37 @@ def create_app(
         with lock:
             try:
                 temporary = users.reset_password(username)
+                users.close_reset_requests(username)  # 초기화했으면 그 사람의 요청은 처리된 것으로
             except UserError as error:
                 flash(str(error), "error")
                 return redirect(url_for("admin_users_page"))
         flash(f"{username}의 임시 비밀번호: {temporary}  (이 화면을 벗어나면 다시 볼 수 없어요)", "secret")
+        return redirect(url_for("admin_users_page"))
+
+    @app.post("/admin/users/<username>/reset-approve")
+    @admin_required
+    def admin_user_reset_approve(username: str):
+        # 승인만 한다. 새 비밀번호는 사용자가 요청 코드로 직접 정한다
+        with lock:
+            try:
+                users.approve_reset(username)
+            except UserError as error:
+                flash(str(error), "error")
+                return redirect(url_for("admin_users_page"))
+        flash(f"{username}의 초기화 요청을 승인했어요. {RESET_VALID_HOURS}시간 안에 본인이 새 비밀번호를 정할 수 있어요.")
+        return redirect(url_for("admin_users_page"))
+
+    @app.post("/admin/users/<username>/reset-dismiss")
+    @admin_required
+    def admin_user_reset_dismiss(username: str):
+        # 초기화하지 않고 요청만 닫는다 (본인이 기억해 냈다고 알려 왔을 때 등)
+        with lock:
+            try:
+                users.close_reset_requests(username)
+            except UserError as error:
+                flash(str(error), "error")
+                return redirect(url_for("admin_users_page"))
+        flash(f"{username}의 초기화 요청을 닫았어요.")
         return redirect(url_for("admin_users_page"))
 
     @app.post("/admin/users/<username>/role")
@@ -415,23 +540,48 @@ def create_app(
 
     @app.get("/words")
     def words_page():
-        # 일반 사용자는 출제 대상(검토 완료) 단어만 본다. 고치기·지우기는 관리자 화면에서만 (작업계획 D-1)
-        # 2026-12-07: 메뉴 이름을 '기출 단어장'으로 바꾸고, '별표 단어' 탭(view=starred)을 더했다 (VOCA-FR-072 후보)
+        # 기출 단어장 (2026-12-08 개편, VOCA-FR-072 후보)
+        # - 전체 2000개 대신 '지금까지 배운 단어'만 보여 준다. 전체 단어 관리는 관리 화면에서만 (작업계획 D-1)
+        # - 오늘의 단어 화면에 있던 단어 목록을 '오늘의 단어' 탭으로 옮겼다 (외웠어요 표시도 여기서)
+        # - 탭: today(오늘의 단어) / learned(배운 단어, 기본) / starred(별표 단어)
         query = request.args.get("q", "").strip()
-        view = "starred" if request.args.get("view") == "starred" else "all"
+        view = request.args.get("view", "learned")
+        if view not in ("today", "learned", "starred"):
+            view = "learned"
         service = current()
         with lock:
+            # 오늘의 단어를 먼저 정해 두어야(today_view) 오늘 받은 단어도 '배운 단어'에 들어간다
+            todays = service.today_view(today())["words"]
             starred = service.starred_keys()
-            all_words = [word for word in list_words(db) if word.review_status == STATUS_REVIEWED]
-            words = service.starred_words() if view == "starred" else all_words
-        found = search_words(words, query) if query else words
+            learned = service.learned_words(today())
+            starred_words = service.starred_words() if view == "starred" else []
+        learned_by_key = {row["key"]: row for row in learned}
+
+        def make_row(word, known=None, review=False):
+            info = learned_by_key.get(word.english.casefold(), {})
+            return SimpleNamespace(
+                english=word.english, meaning_text=word.meaning_text, pronunciation=word.pronunciation or "",
+                example=word.example or "", starred=word.english.casefold() in starred,
+                known=info.get("known", False) if known is None else known, review=review,
+                first_day=info.get("first_day"), day_number=info.get("day_number"),
+            )
+
+        if view == "today":
+            # today_view의 단어는 dict라서 make_row가 읽을 수 있게 속성으로 바꾼다
+            rows = [make_row(SimpleNamespace(english=item["english"], meaning_text=item["meaning_text"],
+                                             pronunciation="" if item["pronunciation"] == "-" else item["pronunciation"],
+                                             example=item["example"]), known=item["known"], review=item["review"])
+                    for item in todays]
+        elif view == "starred":
+            rows = [make_row(word) for word in starred_words]
+        else:
+            rows = [make_row(row["word"]) for row in learned]
+        found = search_words(rows, query) if query else rows
         shown, page, pages = paginate(found, request.args.get("page", type=int) or 1)
         return render_template(
-            "words.html", active="words", words=shown, total=len(found), all_count=len(all_words),
-            starred=starred, starred_count=len(starred), view=view, query=query, page=page, pages=pages,
+            "words.html", active="words", words=shown, total=len(found), learned_count=len(learned),
+            starred_count=len(starred), view=view, query=query, page=page, pages=pages,
         )
-
-    # --- 관리: 단어장 ---
 
     @app.get("/admin/words")
     @admin_required
@@ -551,10 +701,14 @@ def create_app(
             stats = service.stats(today(), 6)
             exam = service.exam_view(today())
             starred = service.starred_keys()
+            learned_count = len(service.learned_words(today()))
+            # 순위표 (VOCA-FR-051~053): 2026-12-08부터 홈 맨 아래에 보여 준다. 혼자 쓰는 모드에는 없다
+            board = None if single_user or g.user is None else leaderboard(db, g.user["id"])
         top_wrong = [dict(row, starred=row["english"].casefold() in starred) for row in stats["top_wrong"]]
         return render_template(
             "home.html", active="home", view=view, next_weekly=stats["next_weekly"], learning=stats["learning"],
-            exam=exam, top_wrong=top_wrong, current_day=stats["current_day"], word_total=stats["memorized"]["total"],
+            exam=exam, top_wrong=top_wrong, current_day=stats["current_day"], learned_count=learned_count,
+            board=board, me=g.user,
         )
 
     @app.get("/today")
@@ -709,7 +863,16 @@ def create_app(
                     size = int(body.get("size", QUIZ_SIZE))
                 except (TypeError, ValueError):
                     return jsonify({"error": "문제 수는 숫자로 보내 주세요."}), 400
-                return jsonify(current().start_quiz(body.get("kind", "daily"), today(), str(body.get("mode", "mixed")), size))
+                service = current()
+                mode = str(body.get("mode", "mixed"))
+                started = service.start_quiz(body.get("kind", "daily"), today(), mode, size)
+                # 2026-12-08: 설정 화면의 '시험 기본값'을 없앤 대신, 시험 시작 때 고른 문제 수·형식을 다음 기본값으로 저장한다
+                # (VOCA-FR-062 시험 기본값 DB 저장은 그대로 지킨다)
+                try:
+                    save_settings(db, service.user_id, {"quiz_size": size, "quiz_mode": mode})
+                except ValueError:
+                    pass
+                return jsonify(started)
             except ServiceError as error:
                 return jsonify({"error": str(error)}), 400
 

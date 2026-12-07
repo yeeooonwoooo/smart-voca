@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 # 2026-12-02 - 스마트보카 - 학습 진척 통계를 DB 이력에서 SQL로 계산 (VOCA-FR-031~034)
 # 2026-12-07 - 학습 며칠째·연속 학습일(learning_days), 오답노트 목록(wrong_note) 추가
+# 2026-12-08 - 지금까지 배운 단어 목록(learned_words): 기출 단어장이 전체 2000개 대신 이것만 보여 준다
 # 파일 위치: src/stats_store.py
 #
 # 화면에 값을 직접 쓰지 않고 study_days, study_day_words, quiz_sessions, quiz_items 테이블에서 계산한다 (VOCA-FR-034).
@@ -135,6 +136,30 @@ def top_wrong_words(db: Database, user_id: int, limit: int = 10) -> list[dict]:
     ]
 
 
+def learned_words(db: Database, user_id: int, today: date) -> list[dict]:
+    """지금까지 '오늘의 단어'로 받은 단어 (오늘 포함, 같은 단어는 한 번만).
+
+    단어마다 처음 배운 날과 그날의 일차, 외웠어요 표시 여부(어느 날이든 한 번이라도)를 돌려준다.
+    정렬: 최근에 배운 단어 먼저, 같은 날 안에서는 그날 목록 순서.
+    """
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT w.english_key, MIN(dw.day) AS first_day, MIN(sd.day_number) AS day_number,"
+            " MAX(dw.known) AS known, MIN(dw.position) AS position"
+            " FROM study_day_words dw"
+            " JOIN study_days sd ON sd.user_id = dw.user_id AND sd.day = dw.day"
+            " JOIN words w ON w.id = dw.word_id"
+            " WHERE dw.user_id = ? AND dw.day <= ?"
+            " GROUP BY w.id ORDER BY first_day DESC, position",
+            (user_id, today.isoformat()),
+        ).fetchall()
+    return [
+        {"key": row["english_key"], "first_day": row["first_day"], "day_number": row["day_number"],
+         "known": bool(row["known"])}
+        for row in rows
+    ]
+
+
 def wrong_note(db: Database, user_id: int) -> list[dict]:
     """오답노트: 시험에서 한 번이라도 틀린 단어 (VOCA-FR-074 후보). 끝까지 푼 시험만, 지금 단어장에 있는 단어만.
 
@@ -175,7 +200,7 @@ def leaderboard(db: Database, viewer_id: int) -> list[dict]:
     """
     with db.connect() as conn:
         rows = conn.execute(
-            "SELECT u.id, u.username, u.display_name, u.is_public,"
+            "SELECT u.id, u.username, u.display_name, u.is_public, u.avatar_color, u.avatar_text, u.bio,"
             " (SELECT MAX(day_number) FROM study_days d WHERE d.user_id = u.id) AS current_day,"
             " (SELECT COUNT(DISTINCT dw.word_id) FROM study_day_words dw JOIN words w ON w.id = dw.word_id"
             "   WHERE dw.user_id = u.id AND dw.known = 1 AND w.review_status = ?) AS memorized,"
@@ -187,7 +212,7 @@ def leaderboard(db: Database, viewer_id: int) -> list[dict]:
         ).fetchall()
     board = [
         {"username": row["username"], "display_name": row["display_name"], "is_me": row["id"] == viewer_id,
-         "is_public": bool(row["is_public"]), "current_day": row["current_day"] or 0, "memorized": row["memorized"],
+         "is_public": bool(row["is_public"]), "avatar_color": row["avatar_color"], "avatar_text": row["avatar_text"], "bio": row["bio"], "current_day": row["current_day"] or 0, "memorized": row["memorized"],
          "quizzes": row["quizzes"], "rate": round(row["correct"] * 100 / row["total"]) if row["total"] else None}
         for row in rows
     ]

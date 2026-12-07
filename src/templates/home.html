@@ -17,12 +17,12 @@
 
   {% if has_words %}
   <div class="tilt-cards">
-    <a class="tilt-card tc-pink" href="/study/cards">
+    <a class="tilt-card tc-pink" href="/today">
       <span class="tc-label">낱말카드</span>
       <span class="tc-mini" aria-hidden="true"><span class="tc-mini-back"></span><span class="tc-mini-front" lang="en">{{ view.words[0].english }}</span></span>
       <span class="tc-foot">{{ '공부 완료' if view.study_done else '단어 외우기 · ' ~ view.known_count ~ '/' ~ view.count }}</span>
     </a>
-    <a class="tilt-card tc-purple" href="/today#list">
+    <a class="tilt-card tc-purple" href="/words?view=today">
       <span class="tc-title">오늘의 단어<br>{{ view.count }}개 외우기</span>
       <span class="tc-chips" aria-hidden="true">{% for word in view.words[:3] %}<span lang="en">{{ word.english }}</span>{% endfor %}{% if view.count > 3 %}<span class="more">+{{ view.count - 3 }}</span>{% endif %}</span>
       <span class="tc-foot">새 단어 {{ view.count - view.review_count }}{% if view.review_count %} · 복습 {{ view.review_count }}{% endif %}</span>
@@ -76,20 +76,23 @@
 
   <div class="hero-title">
     <h1>smart_voca</h1>
-    {% if not has_words %}
-    <a class="button lime" href="/words">기출 단어장 보기</a>
-    {% elif not view.study_done %}
-    <a class="button lime" href="/today">단어 외우러 가기</a>
-    {% elif view.daily_ready %}
-    <a class="button lime" href="/quiz?kind=daily">일일 시험 보기</a>
-    {% elif view.weekly_pending and view.weekly_ready %}
-    <a class="button lime" href="/quiz?kind=weekly">주간 시험 보기</a>
-    {% else %}
-    <a class="button lime" href="/wrong">오답노트 보기</a>
-    {% endif %}
-    {% if has_words %}
-    <p class="hero-sub">{% if remaining == 0 %}오늘 할 일을 다 했어요<br>내일 새 단어 {{ view.count }}개{% else %}남은 할 일 <b>{{ remaining }}개</b><br>외운 단어 {{ view.known_count }} / {{ view.count }}{% endif %}</p>
-    {% endif %}
+    {# 2026-12-08: 버튼과 안내 글을 한 묶음으로. 화면이 좁아 줄이 바뀌어도 둘이 같이 움직여 정렬이 흐트러지지 않는다 #}
+    <div class="hero-actions">
+      {% if not has_words %}
+      <a class="button lime" href="/words">기출 단어장 보기</a>
+      {% elif not view.study_done %}
+      <a class="button lime" href="/today">단어 외우러 가기</a>
+      {% elif view.daily_ready %}
+      <a class="button lime" href="/quiz?kind=daily">일일 시험 보기</a>
+      {% elif view.weekly_pending and view.weekly_ready %}
+      <a class="button lime" href="/quiz?kind=weekly">주간 시험 보기</a>
+      {% else %}
+      <a class="button lime" href="/wrong">오답노트 보기</a>
+      {% endif %}
+      {% if has_words %}
+      <p class="hero-sub">{% if remaining == 0 %}오늘 할 일을 다 했어요<br>내일 새 단어 {{ view.count }}개{% else %}남은 할 일 <b>{{ remaining }}개</b><br>외운 단어 {{ view.known_count }} / {{ view.count }}{% endif %}</p>
+      {% endif %}
+    </div>
   </div>
 </section>
 
@@ -122,13 +125,14 @@
   <svg class="cloud-lines" aria-hidden="true" viewBox="0 0 1120 330" preserveAspectRatio="none"><path d="M0 120 C 200 40, 380 260, 560 170 S 900 40, 1120 150"/><path d="M60 300 C 300 220, 600 330, 1060 250"/></svg>
   <p class="cloud-eyebrow">오늘 할 일</p>
   <h2 id="todo-title">오늘은 뭐부터 할까요?</h2>
+  {# 2026-12-08: 기울기는 바깥 칸(pill-slot)에, 움직임은 안쪽 알약에만 줘서 하나씩 따로 움직인다 #}
   <div class="cloud-pills">
-    <a class="spark-pill" href="/today"><svg aria-hidden="true" viewBox="0 0 24 24"><path class="sp-pink" d="M12 1C12 8 16 12 23 12C16 12 12 16 12 23C12 16 8 12 1 12C8 12 12 8 12 1Z"/></svg>{{ '오늘의 단어 다시 보기' if view.study_done else '오늘의 단어 ' ~ view.count ~ '개 외우기' }}</a>
-    <a class="spark-pill" href="/wrong{{ '?show=unresolved' if exam.wrong_unresolved }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path class="sp-orange" d="M12 1C12 8 16 12 23 12C16 12 12 16 12 23C12 16 8 12 1 12C8 12 12 8 12 1Z"/></svg>오답노트 · 아직 못 맞힌 {{ exam.wrong_unresolved }}개</a>
-    <a class="spark-pill" href="/words?view=starred"><svg aria-hidden="true" viewBox="0 0 24 24"><path class="sp-purple" d="M12 1C12 8 16 12 23 12C16 12 12 16 12 23C12 16 8 12 1 12C8 12 12 8 12 1Z"/></svg>★ 별표 단어 {{ exam.starred_total }}개</a>
-    {% if view.daily_ready or view.daily_done %}<a class="spark-pill" href="/quiz?kind=daily"><svg aria-hidden="true" viewBox="0 0 24 24"><path class="sp-green" d="M12 1C12 8 16 12 23 12C16 12 12 16 12 23C12 16 8 12 1 12C8 12 12 8 12 1Z"/></svg>일일 시험 {{ '다시 보기' if view.daily_done else '20문항' }}</a>{% endif %}
-    <a class="spark-pill" href="/words"><svg aria-hidden="true" viewBox="0 0 24 24"><path class="sp-purple" d="M12 1C12 8 16 12 23 12C16 12 12 16 12 23C12 16 8 12 1 12C8 12 12 8 12 1Z"/></svg>기출 단어장 {{ word_total }}</a>
-    <a class="spark-pill" href="/exam"><svg aria-hidden="true" viewBox="0 0 24 24"><path class="sp-pink" d="M12 1C12 8 16 12 23 12C16 12 12 16 12 23C12 16 8 12 1 12C8 12 12 8 12 1Z"/></svg>{% if view.weekly_pending %}주간 시험 · 오늘{% else %}시험 고르기{% endif %}</a>
+    <span class="pill-slot"><a class="spark-pill" href="/today"><svg aria-hidden="true" viewBox="0 0 24 24"><path class="sp-pink" d="M12 1C12 8 16 12 23 12C16 12 12 16 12 23C12 16 8 12 1 12C8 12 12 8 12 1Z"/></svg>{{ '오늘의 단어 다시 보기' if view.study_done else '오늘의 단어 ' ~ view.count ~ '개 외우기' }}</a></span>
+    <span class="pill-slot"><a class="spark-pill" href="/wrong{{ '?show=unresolved' if exam.wrong_unresolved }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path class="sp-orange" d="M12 1C12 8 16 12 23 12C16 12 12 16 12 23C12 16 8 12 1 12C8 12 12 8 12 1Z"/></svg>오답노트 · 아직 못 맞힌 {{ exam.wrong_unresolved }}개</a></span>
+    <span class="pill-slot"><a class="spark-pill" href="/words?view=starred"><svg aria-hidden="true" viewBox="0 0 24 24"><path class="sp-purple" d="M12 1C12 8 16 12 23 12C16 12 12 16 12 23C12 16 8 12 1 12C8 12 12 8 12 1Z"/></svg>★ 별표 단어 {{ exam.starred_total }}개</a></span>
+    {% if view.daily_ready or view.daily_done %}<span class="pill-slot"><a class="spark-pill" href="/quiz?kind=daily"><svg aria-hidden="true" viewBox="0 0 24 24"><path class="sp-green" d="M12 1C12 8 16 12 23 12C16 12 12 16 12 23C12 16 8 12 1 12C8 12 12 8 12 1Z"/></svg>일일 시험 {{ '다시 보기' if view.daily_done else '20문항' }}</a></span>{% endif %}
+    <span class="pill-slot"><a class="spark-pill" href="/words"><svg aria-hidden="true" viewBox="0 0 24 24"><path class="sp-purple" d="M12 1C12 8 16 12 23 12C16 12 12 16 12 23C12 16 8 12 1 12C8 12 12 8 12 1Z"/></svg>기출 단어장 · 배운 단어 {{ learned_count }}개</a></span>
+    <span class="pill-slot"><a class="spark-pill" href="/exam"><svg aria-hidden="true" viewBox="0 0 24 24"><path class="sp-pink" d="M12 1C12 8 16 12 23 12C16 12 12 16 12 23C12 16 8 12 1 12C8 12 12 8 12 1Z"/></svg>{% if view.weekly_pending %}주간 시험 · 오늘{% else %}시험 고르기{% endif %}</a></span>
   </div>
 </section>
 
@@ -160,13 +164,66 @@
 
 {# 마무리 띠 #}
 <section class="outro">
-  <p class="outro-title">오늘도<br>같이 외워요</p>
+  <p class="outro-title">오늘도<br>같이 외워요!</p>
   <div class="outro-bubbles">
     <span class="bubble green">{% if remaining == 0 %}오늘 할 일 끝! 잘했어요{% elif not view.study_done %}오늘의 단어 {{ view.count - view.known_count }}개 남았어요{% else %}일일 시험만 보면 끝이에요{% endif %}</span>
     <span class="bubble blue">{% if learning.today_done %}연속 {{ learning.streak }}일째 공부 중!{% else %}오늘 하면 연속 {{ learning.streak + 1 }}일!{% endif %}</span>
   </div>
 </section>
+
+{# 2026-12-08: 순위표 (VOCA-FR-051~053). 기록 보기 메뉴에서 빼고 홈 맨 아래로 옮겼다.
+   학습 현황을 공개한 계정과 나만 나오고, 다른 계정의 현황은 보기만 할 수 있다 #}
+{% if board is not none %}
+<section class="rank-panel" id="ranking" aria-labelledby="rank-title">
+  <div class="rank-head">
+    <h2 id="rank-title">순위표</h2>
+    <p>학습 현황을 공개한 친구들과 비교해요 · 암기한 단어가 많은 순서</p>
+  </div>
+  {% if not me.is_public %}
+  <p class="rank-note">내 학습 현황은 지금 비공개라 다른 사람에게는 보이지 않아요. <a href="/settings">설정</a>에서 공개할 수 있어요.</p>
+  {% endif %}
+  <ol class="rank-list">
+    {% for row in board %}
+    <li class="rank-row {{ 'me' if row.is_me }}">
+      <span class="rank-no r{{ row.rank if row.rank <= 3 else 'n' }}">{{ row.rank }}</span>
+      <span class="rank-who"><span class="avatar av-{{ row.avatar_color or 'lime' }}" aria-hidden="true">{{ row.avatar_text or row.display_name[:1] }}</span><span class="rank-name"><b>{{ row.display_name }}</b>{% if row.is_me %} <span class="tag purple">나</span>{% endif %}<small>{{ row.bio or row.username }}</small></span></span>
+      <span class="rank-stat main"><b>{{ row.memorized }}</b>암기한 단어</span>
+      <span class="rank-stat"><b>{{ row.current_day }}</b>일차</span>
+      <span class="rank-stat"><b>{{ (row.rate ~ '%') if row.rate is not none else '-' }}</b>정답률 · 시험 {{ row.quizzes }}회</span>
+      {% if row.is_me %}<a class="button ghost" href="/stats">내 현황</a>{% else %}<a class="button ghost" href="/users/{{ row.username }}/stats">현황 보기</a>{% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+  {% if board | length == 1 %}<p class="rank-note">아직 학습 현황을 공개한 다른 계정이 없어요.</p>{% endif %}
+</section>
+{% endif %}
 {% endblock %}
 {% block scripts %}
+<script>
+  // 2026-12-08: 초록 버튼을 제목 글자 가운데 가로줄에 맞춘다 (글꼴이 달라도 맞도록 실제 글자 크기를 잰다)
+  (function alignHero() {
+    const title = document.querySelector(".hero-title h1");
+    const actions = document.querySelector(".hero-actions");
+    if (!title || !actions) return;
+    const ctx = document.createElement("canvas").getContext("2d");
+    function place() {
+      actions.style.removeProperty("--hero-shift");
+      const style = getComputedStyle(title);
+      ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      const word = ctx.measureText(title.textContent);
+      const xHeight = ctx.measureText("x").actualBoundingBoxAscent;
+      const boxHeight = title.getBoundingClientRect().height;
+      // 줄 상자 안에서 바닥선(baseline)이 놓이는 높이 = 위쪽 여백 + 글꼴 윗부분
+      const baseline = (boxHeight - (word.fontBoundingBoxAscent + word.fontBoundingBoxDescent)) / 2 + word.fontBoundingBoxAscent;
+      const middle = baseline - xHeight / 2;  // 소문자(x 높이)의 가운데
+      actions.style.setProperty("--hero-shift", `${Math.max(0, middle - actions.offsetHeight / 2)}px`);
+      // 화면이 좁아 버튼이 제목 아래 줄로 내려가면 맞출 필요가 없다
+      if (actions.offsetTop > title.offsetTop + title.offsetHeight / 2) actions.style.setProperty("--hero-shift", "0px");
+    }
+    place();
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(place);
+    window.addEventListener("resize", place);
+  })();
+</script>
 {% if view.all_done %}<script>showTodayDone({{ view.date | tojson }});</script>{% endif %}
 {% endblock %}

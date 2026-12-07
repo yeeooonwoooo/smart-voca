@@ -1,5 +1,6 @@
 // 2026-11-13 - 스마트보카 - 오늘의 단어 화면 (위쪽 낱말카드 + 아래 단어 목록, 뜻 가리기, 외웠어요 체크 저장)
 // 2026-12-02 - 카드 모드 화면(/study/cards)도 같이 쓴다. 목록이 없는 화면에서는 목록 부분을 건너뛴다. 복습 단어 표시
+// 2026-12-08 - 낱말카드를 뒤집지 않고 한 장에 영어·발음·뜻·예문을 모두 보여 준다
 // 2026-12-07 - 낱말카드에 별표 버튼. 다른 곳(목록)에서 별표를 바꾸면 카드도 따라 바뀐다 (starchange)
 // 파일 위치: src/static/js/today.js
 // TODAY_WORDS(서버가 넣은 오늘의 단어 배열)를 쓴다. 외웠어요 체크는 /api/today/known으로 DB에 저장한다 (암기 이력).
@@ -14,7 +15,6 @@ const knownBar = document.querySelector("#known-meter .bar > div");
 
 const words = TODAY_WORDS.map((word) => ({ ...word }));
 let cardIndex = 0;
-let flipped = false;
 
 // 보기 방식과 뜻 가리기는 이 브라우저에만 기억한다 (저장이 막힌 환경이면 그냥 넘어간다)
 function loadPref(name, fallback) {
@@ -123,29 +123,21 @@ function renderCard() {
   if (word.review) meta.append(makeElement("span", "복습", "tag blue"));
   meta.append(makeStarButton(word.english, Boolean(word.starred)));
 
-  const card = makeElement("button", "", `flash-card${flipped ? " flipped" : ""}${word.known ? " is-known" : ""}`);
-  card.type = "button";
-  card.setAttribute("aria-label", flipped ? `${word.english}의 뜻: ${word.meaning_text}. 눌러서 앞면 보기` : `${word.english}. 눌러서 뜻 보기`);
-  const inner = makeElement("div", "", "flash-inner");
-
-  const front = makeElement("div", "", "flash-face flash-front");
+  // 2026-12-08: 뒤집는 카드 대신 한 장에 영어·발음·뜻·예문을 모두 보여 준다 (사용자 요청)
+  const card = makeElement("div", "", `flash-card single${word.known ? " is-known" : ""}`);
+  card.setAttribute("aria-live", "polite");
+  if (word.known) card.append(makeElement("span", "외웠어요", "flash-known"));
   const en = makeElement("div", word.english, "flash-en");
   en.lang = "en";
-  front.append(en);
-  if (word.pronunciation && word.pronunciation !== "-") front.append(makeElement("div", word.pronunciation, "flash-pron"));
-  front.append(makeElement("div", "눌러서 뜻 보기", "flash-hint"));
-
-  const back = makeElement("div", "", "flash-face flash-back");
-  back.append(makeElement("div", word.meaning_text, "flash-meaning"));
+  card.append(en);
+  if (word.pronunciation && word.pronunciation !== "-") card.append(makeElement("div", word.pronunciation, "flash-pron"));
+  card.append(makeElement("div", word.meaning_text, "flash-meaning"));
   if (word.example) {
     const example = makeElement("div", word.example, "flash-example word-example");
     example.lang = "en";
     example.dataset.word = word.english;
-    back.append(example);
+    card.append(example);
   }
-  inner.append(front, back);
-  card.append(inner);
-  card.addEventListener("click", flip);
 
   const controls = makeElement("div", "", "flash-controls");
   const prev = makeElement("button", "‹", "nav-btn");
@@ -167,16 +159,10 @@ function renderCard() {
   controls.append(prev, again, know, next);
 
   const keys = makeElement("p", "", "flash-keys");
-  keys.innerHTML = "<kbd>Space</kbd> 뒤집기 · <kbd>←</kbd> <kbd>→</kbd> 넘기기 · <kbd>K</kbd> 외웠어요 · <kbd>J</kbd> 다시 볼래요 · <kbd>S</kbd> 별표";
+  keys.innerHTML = "<kbd>←</kbd> <kbd>→</kbd> 넘기기 · <kbd>K</kbd> 외웠어요 · <kbd>J</kbd> 다시 볼래요 · <kbd>S</kbd> 별표";
 
   flash.append(meta, card, controls, keys);
   highlightExamples();
-}
-
-function flip() {
-  flipped = !flipped;
-  const card = flash.querySelector(".flash-card");
-  if (card) card.classList.toggle("flipped", flipped);
 }
 
 function move(step) {
@@ -184,7 +170,6 @@ function move(step) {
   const target = cardIndex + step;
   if (target < 0 || target >= cards.length) return;
   cardIndex = target;
-  flipped = false;
   renderCard();
 }
 
@@ -196,7 +181,6 @@ async function answer(known) {
   const wasLast = cardIndex >= cards.length - 1;
   const changed = word.known !== known;
   if (changed) await setKnown(word, known);
-  flipped = false;
   // 못 외운 단어만 볼 때 외운 카드는 덱에서 빠지므로 같은 자리에 머문다
   if (!(unknownOnly.checked && known && changed) && !wasLast) cardIndex += 1;
   renderCard();
@@ -208,10 +192,7 @@ document.addEventListener("keydown", (event) => {
   const box = cardView.getBoundingClientRect();
   if (box.bottom < 80 || box.top > window.innerHeight - 80) return;
   const key = event.key.toLowerCase();
-  if (key === " " || key === "enter") {
-    event.preventDefault();
-    flip();
-  } else if (key === "arrowright") {
+  if (key === "arrowright") {
     move(1);
   } else if (key === "arrowleft") {
     move(-1);
@@ -233,7 +214,6 @@ document.addEventListener("starchange", (event) => {
 
 unknownOnly.addEventListener("change", () => {
   cardIndex = 0;
-  flipped = false;
   renderCard();
 });
 

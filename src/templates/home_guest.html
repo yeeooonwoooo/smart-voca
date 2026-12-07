@@ -2,29 +2,25 @@
 {% block title %}홈{% endblock %}
 {% block content %}
 {# 로그인 전 홈: 개인 기록 없이 무엇을 할 수 있는지 보여 주고, 로그인·회원가입으로 안내한다.
-   타일과 메뉴는 로그인이 필요한 화면으로 연결되어 있어서, 누르면 로그인 화면으로 넘어간 뒤 그 화면으로 돌아온다. #}
+   타일과 메뉴는 로그인이 필요한 화면으로 연결되어 있어서, 누르면 로그인 화면으로 넘어간 뒤 그 화면으로 돌아온다.
+   2026-12-08: '무료로 시작하기' 버튼과 일부 설명 문구를 빼고, 이렇게 공부해요 세 칸 모두 테두리 #}
 <section class="hello guest-hero">
   <p class="hello-date">영단어 2000 · 하루 {{ daily_size }}단어</p>
   <h1>카드로 외우고, 시험으로 확인해요</h1>
   <p class="hello-sub">로그인하면 오늘의 단어와 내 학습 기록을 이어서 볼 수 있어요.</p>
-  <div class="guest-actions">
-    <a class="button primary big" href="/signup">무료로 시작하기</a>
-    <a class="button big" href="/login">로그인</a>
-  </div>
+  {# 2026-12-08: 가운데 로그인 버튼도 뺐다. 로그인·회원가입은 오른쪽 위 버튼으로 #}
 </section>
 
 <div class="modes">
-  <a class="mode mode-indigo" href="/study/cards">
+  <a class="mode mode-indigo" href="/today">
     <span class="mode-name">낱말카드</span>
-    <span class="mode-desc">뒤집으며 외우기</span>
     <span class="mode-art" aria-hidden="true"><span class="mini-card back"></span><span class="mini-card" lang="en">abandon</span></span>
     <span class="mode-state">로그인하고 시작하기</span>
   </a>
-  <a class="mode mode-sky" href="/today#list">
+  <a class="mode mode-sky" href="/words?view=today">
     <span class="mode-name">단어 목록</span>
-    <span class="mode-desc">{{ daily_size }}개 한눈에 보기</span>
     <span class="mode-art list" aria-hidden="true"><span lang="en">ability</span><span lang="en">absolute</span><span lang="en">accept</span></span>
-    <span class="mode-state">오늘의 단어를 목록으로</span>
+    <span class="mode-state">오늘 외운 단어를 한눈에</span>
   </a>
   <a class="mode mode-yellow" href="/quiz?kind=daily">
     <span class="mode-name">일일 시험</span>
@@ -34,17 +30,17 @@
   </a>
   <a class="mode mode-peach" href="/quiz?kind=weekly">
     <span class="mode-name">주간 시험</span>
-    <span class="mode-desc">지난 7일 단어에서 20문항</span>
+    <span class="mode-desc">일주일간 배운 단어 중 20문항</span>
     <span class="mode-art ring" aria-hidden="true">7일</span>
     <span class="mode-state">일주일 복습</span>
   </a>
 </div>
 
 <h2 class="section">이렇게 공부해요</h2>
-<ul class="todo">
+<ul class="todo guest-steps">
   <li class="current">
     <span class="check" aria-hidden="true"></span>
-    <div><h3>오늘의 단어 {{ daily_size }}개 외우기</h3><p>낱말카드를 뒤집거나 목록으로 훑어보며 외워요.</p></div>
+    <div><h3>오늘의 단어 {{ daily_size }}개 외우기</h3><p>낱말카드 한 장에 뜻·발음·예문이 함께 나와요. 목록으로도 볼 수 있어요.</p></div>
   </li>
   <li>
     <span class="check" aria-hidden="true"></span>

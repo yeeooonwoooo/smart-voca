@@ -140,7 +140,8 @@ textarea { min-height: 90px; resize: vertical; line-height: 1.5; }
 .field { display: grid; gap: 6px; margin-bottom: 16px; }
 .field label { font-size: 14px; font-weight: 700; }
 .field .help { font-size: 13px; color: var(--soft); font-weight: 500; }
-.form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 16px; }
+/* 2026-12-08: 칸마다 도움말 길이가 달라도 입력칸이 같은 높이에 오도록 위로 맞춘다 */
+.form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 16px; align-items: start; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 20px; }
 
 .tag { display: inline-flex; align-items: center; font-size: 13px; font-weight: 700; padding: 2px 10px; border-radius: 999px; background: var(--line); color: var(--soft); white-space: nowrap; }
@@ -273,6 +274,8 @@ textarea { min-height: 90px; resize: vertical; line-height: 1.5; }
 
 /* --- 시험: 집중 모드 --- */
 .focus { padding-top: 0; }
+/* 2026-12-08: 시험 화면은 상단바를 숨겨서 위 여백이 없지만, 낱말카드 화면은 상단바가 있어 여백이 필요하다 */
+.focus.with-nav { padding-top: var(--nav-h); }
 .focus .tabbar { display: none; }
 .quiz-head { max-width: 760px; margin: 0 auto; padding: 18px 24px 0; display: flex; align-items: center; gap: 16px; }
 .quiz-head .progress { flex: 1; }
@@ -389,7 +392,8 @@ body.auth-page { padding-top: 0; }
 .auth-art .logo { color: #fff; }
 .auth-art .logo-mark { background: #fff; color: var(--indigo-deep); }
 .auth-art h2 { color: #fff; font-size: 34px; line-height: 1.2; margin: 0; letter-spacing: -0.04em; }
-.auth-cards { position: relative; height: 230px; margin: 16px 0; }
+/* 2026-12-08: 단어카드 묶음(너비 350px)을 보라색 화면 가운데로 */
+.auth-cards { position: relative; width: 350px; max-width: 100%; height: 230px; margin: 16px auto; }
 .auth-cards span { position: absolute; width: 230px; height: 140px; border-radius: 14px; background: #fff; color: var(--text); display: grid; place-items: center; font-size: 26px; font-weight: 800; box-shadow: 0 16px 40px rgba(0,0,0,.25); }
 .auth-cards span:nth-child(1) { left: 0; top: 70px; transform: rotate(-8deg); background: var(--yellow); }
 .auth-cards span:nth-child(2) { left: 120px; top: 20px; transform: rotate(4deg); background: var(--sky); }
@@ -610,11 +614,17 @@ a.exam-card:hover { text-decoration: none; transform: translateY(-2px); box-shad
 .exam-card .exam-state { margin-top: auto; align-self: flex-start; background: rgba(255, 255, 255, .7); border-radius: 999px; padding: 4px 12px; font-size: 13px; font-weight: 700; }
 .exam-card.disabled { opacity: .55; cursor: default; }
 .exam-card .exam-icon { width: 30px; height: 30px; }
-.exam-daily { background: var(--olive); }
-.exam-weekly { background: var(--orange); }
-.exam-wrong { background: var(--pink); }
-.exam-starred { background: var(--indigo-deep); }
+/* 2026-12-08: 시험 카드 색을 더 밝게 (라일락 테마에 맞춘 파스텔, 글자는 먹색으로 대비 확보) */
+.exam-daily { background: #dcf77a; }
+.exam-weekly { background: #ffc98f; }
+.exam-wrong { background: #ffb5d8; }
+.exam-starred { background: #d2bcff; }
 .exam-card { border-radius: 30px; }
+.exam-card p { color: var(--text); opacity: .78; }
+.exam-card .exam-state { background: rgba(255, 255, 255, .85); }
+.exam-card.disabled { opacity: .7; }
+td.know-cell, th.know-cell { width: 76px; text-align: center; }
+tr.known-row td.en, tr.known-row td.meaning { color: var(--soft); }
 .wrong-tag-ok { color: #0e7a53; }
 @media (max-width: 720px) {
   .dd-panel .mobile-only { display: block; }
@@ -681,24 +691,29 @@ button, .button { border-width: 1.5px; }
 .tilt-card { display: flex; flex-direction: column; gap: 12px; height: 250px; padding: 22px; border-radius: 30px; color: var(--text); transition: transform .2s, box-shadow .2s; }
 .tilt-card:hover { text-decoration: none; box-shadow: var(--shadow-pop); }
 .tilt-card.disabled { opacity: .55; }
-.tc-pink { background: var(--pink); transform: rotate(-5deg); margin-top: 26px; }
-.tc-purple { background: var(--indigo-deep); transform: rotate(2deg); margin-top: 6px; height: 270px; }
-.tc-green { background: var(--olive); transform: rotate(-3deg); margin-top: 34px; }
-.tc-orange { background: var(--orange); transform: rotate(5deg); margin-top: 14px; }
+/* 2026-12-08: 홈 카드 4장을 시험 화면처럼 밝은 파스텔로 */
+.tc-pink { background: #ffb5d8; transform: rotate(-5deg); margin-top: 26px; }
+.tc-purple { background: #d2bcff; transform: rotate(2deg); margin-top: 6px; height: 270px; }
+.tc-green { background: #dcf77a; transform: rotate(-3deg); margin-top: 34px; }
+.tc-orange { background: #ffc98f; transform: rotate(5deg); margin-top: 14px; }
 a.tilt-card:hover { transform: rotate(0deg) translateY(-4px); }
 .tc-label { align-self: flex-start; padding: 6px 14px; border-radius: 999px; background: #fff; font-size: 13px; font-weight: 700; transform: rotate(-5deg); }
 .tc-title { font-size: 25px; font-weight: 800; line-height: 1.25; letter-spacing: -0.03em; }
 .tc-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .tc-chips span { padding: 5px 12px; border-radius: 999px; background: #fff; font-size: 13px; font-weight: 700; }
-.tc-chips .more { background: #e5ccfa; }
+.tc-chips .more { background: #ece2ff; }
 .tc-mini { position: relative; height: 110px; }
-.tc-mini-back { position: absolute; left: 30px; top: 4px; width: 70%; height: 88px; border-radius: 16px; background: #fbd3ea; transform: rotate(8deg); }
+.tc-mini-back { position: absolute; left: 30px; top: 4px; width: 70%; height: 88px; border-radius: 16px; background: #ffd9ea; transform: rotate(8deg); }
 .tc-mini-front { position: absolute; left: 12px; top: 16px; width: 72%; height: 88px; border-radius: 16px; background: #fff; display: grid; place-items: center; font-size: 22px; font-weight: 800; box-shadow: 0 10px 24px rgba(120, 30, 80, .18); overflow: hidden; }
 .tc-ring { width: 92px; height: 92px; margin: 6px auto 0; border-radius: 50%; background: #fff; display: grid; place-items: center; font-size: 32px; font-weight: 800; flex: none; }
 .tc-ring.small { font-size: 24px; }
 .tc-foot { margin-top: auto; font-size: 15px; font-weight: 700; }
-.hero-title { display: flex; align-items: center; gap: 28px; flex-wrap: wrap; margin-top: 60px; }
-.hero-title h1 { margin: 0; font-size: clamp(56px, 9vw, 104px); font-weight: 700; letter-spacing: -0.06em; line-height: 1; }
+/* 2026-12-08: 초록 버튼과 안내 글을 'smart_voca' 글자 한가운데(소문자 높이의 가운데) 가로줄에 맞춘다.
+   글꼴마다 글자가 상자 안에서 앉는 높이가 달라서(맥·윈도 글꼴 차이) CSS 값 하나로는 맞지 않는다.
+   그래서 home.html의 스크립트가 실제 화면 글꼴로 글자 위치를 재서 --hero-shift(위 여백)를 넣는다. 아래 값은 스크립트가 돌기 전 기본값 */
+.hero-title { --title-size: clamp(56px, 9vw, 104px); display: flex; align-items: flex-start; gap: 18px 28px; flex-wrap: wrap; margin-top: 60px; }
+.hero-actions { display: flex; align-items: center; gap: 28px; flex-wrap: wrap; margin-top: var(--hero-shift, calc(var(--title-size) * 0.3)); }
+.hero-title h1 { margin: 0; font-size: var(--title-size); font-weight: 700; letter-spacing: -0.06em; line-height: 1; }
 .hero-title .button.lime { padding: 16px 28px; min-height: 56px; font-size: 16px; font-weight: 800; }
 .hero-sub { margin: 0; font-size: 15px; line-height: 1.5; color: var(--soft); }
 .hero-sub b { color: var(--text); }
@@ -727,15 +742,22 @@ a.tilt-card:hover { transform: rotate(0deg) translateY(-4px); }
 .cloud-lines { top: 0; height: 100%; stroke: #dcc2f3; }
 .cloud-eyebrow { position: relative; display: inline-block; margin: 0; padding: 5px 14px; border-radius: 999px; background: var(--indigo-soft); color: var(--indigo); font-size: 13px; font-weight: 800; }
 .pill-cloud h2 { position: relative; margin: 10px 0 26px; font-size: 36px; font-weight: 800; letter-spacing: -0.04em; }
-.cloud-pills { position: relative; display: flex; flex-wrap: wrap; justify-content: center; gap: 16px 22px; max-width: 900px; margin: 0 auto; }
+.cloud-pills { position: relative; display: flex; flex-wrap: wrap; justify-content: center; gap: 26px 22px; max-width: 900px; margin: 0 auto; }
 .spark-pill { display: inline-flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 20px; border: 1.5px solid var(--text); border-radius: 999px; background: #fff; color: var(--text); font-size: 15px; font-weight: 700; transition: transform .15s; }
-.spark-pill:hover { text-decoration: none; transform: translateY(-2px) rotate(0deg) !important; background: #fffdf6; }
-.spark-pill:nth-child(1) { transform: rotate(-2deg) translateY(4px); }
-.spark-pill:nth-child(2) { transform: rotate(1.5deg) translateY(-6px); }
-.spark-pill:nth-child(3) { transform: rotate(-1deg) translateY(8px); }
-.spark-pill:nth-child(4) { transform: rotate(2deg) translateY(-2px); }
-.spark-pill:nth-child(5) { transform: rotate(-2deg) translateY(-8px); }
-.spark-pill:nth-child(6) { transform: rotate(1deg) translateY(6px); }
+/* 2026-12-08: 기울기·위치는 바깥 칸(.pill-slot)이, 마우스를 올렸을 때 움직임은 안쪽 알약만 맡는다.
+   예전에는 알약 자체가 기울어 있어서 이웃 알약과 마우스 영역이 겹쳐, 하나를 가리키면 옆 것도 같이 움직이는 것처럼 보였다 */
+.pill-slot { display: inline-block; }
+.pill-slot:nth-child(1) { transform: rotate(-2deg) translateY(4px); }
+.pill-slot:nth-child(2) { transform: rotate(1.5deg) translateY(-4px); }
+.pill-slot:nth-child(3) { transform: rotate(-1deg) translateY(6px); }
+.pill-slot:nth-child(4) { transform: rotate(2deg) translateY(-2px); }
+.pill-slot:nth-child(5) { transform: rotate(-2deg) translateY(-6px); }
+.pill-slot:nth-child(6) { transform: rotate(1deg) translateY(4px); }
+.spark-pill { transition: transform .18s ease, box-shadow .18s ease, background .18s; }
+.spark-pill:hover, .spark-pill:focus-visible { text-decoration: none; transform: translateY(-5px) scale(1.05); background: #fffdf6; box-shadow: 0 8px 18px rgba(30, 26, 36, 0.14); }
+.spark-pill:active { transform: translateY(-2px) scale(0.98); }
+.spark-pill:hover svg { animation: spark-spin .6s ease; }
+@keyframes spark-spin { 50% { transform: rotate(90deg) scale(1.2); } }
 .spark-pill svg { width: 18px; height: 18px; stroke: var(--text); stroke-width: 1.4; }
 .sp-pink { fill: var(--pink); } .sp-green { fill: var(--olive); } .sp-purple { fill: var(--indigo-deep); } .sp-orange { fill: var(--orange); }
 
@@ -747,7 +769,8 @@ a.tilt-card:hover { transform: rotate(0deg) translateY(-4px); }
 .lp-empty { margin: 22px 0 10px; }
 .wrong-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-top: 26px; }
 .wrong-card { display: flex; gap: 10px; align-items: stretch; padding: 8px; border-radius: 18px; background: var(--cream); }
-.wc-word { flex: none; width: 108px; height: 108px; border-radius: 14px; display: grid; place-items: center; padding: 6px; font-size: 19px; font-weight: 800; color: var(--text); text-align: center; overflow-wrap: anywhere; }
+/* 2026-12-08: 영단어가 중간에 끊기지 않게 칸 너비를 단어에 맞춘다 (최소 108px) */
+.wc-word { flex: none; min-width: 108px; height: 108px; border-radius: 14px; display: grid; place-items: center; padding: 0 16px; box-sizing: border-box; font-size: 19px; font-weight: 800; color: var(--text); text-align: center; white-space: nowrap; }
 .wc-0 { background: var(--pink); } .wc-1 { background: var(--olive); } .wc-2 { background: #f2c14e; } .wc-3 { background: #ec8a90; } .wc-4 { background: var(--orange); } .wc-5 { background: var(--indigo-deep); }
 .wc-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; padding: 8px 2px; font-size: 14px; line-height: 1.35; }
 .wc-body b { font-size: 16px; }
@@ -785,6 +808,7 @@ a.tilt-card:hover { transform: rotate(0deg) translateY(-4px); }
   .tc-foot { font-size: 12.5px; }
   .tc-label { font-size: 12px; padding: 4px 11px; }
   .hero-title { margin-top: 34px; gap: 14px 20px; }
+  .hero-actions { width: 100%; gap: 14px; margin-top: 0 !important; }
   .hero-title .button.lime { width: 100%; }
   .streak-band { margin-top: 44px; border-radius: 22px; }
   .sb-head { padding: 20px; }
@@ -799,9 +823,99 @@ a.tilt-card:hover { transform: rotate(0deg) translateY(-4px); }
   .spark-pill { font-size: 14px; padding: 0 14px; }
   .lilac-panel { margin-top: 50px; padding: 20px 14px 0; border-radius: 22px; }
   .wrong-cards { grid-template-columns: 1fr; gap: 10px; }
-  .wc-word { width: 84px; height: 64px; font-size: 15px; }
+  .wc-word { min-width: 84px; height: 64px; padding: 0 12px; font-size: 15px; }
   .lp-foot { margin: 30px -14px 0; padding: 0 18px; height: 52px; }
   .notch-tab.up { left: 14px; top: -24px; font-size: 12px; padding: 6px 30px 6px 20px; }
   .outro { margin-top: 50px; padding: 28px 24px; }
   .outro-bubbles { align-items: flex-start; }
 }
+
+/* 2026-12-08: 한 장짜리 낱말카드 (뒤집지 않고 영어·발음·뜻·예문을 함께) */
+.flash-card.single { position: relative; cursor: default; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 380px; padding: 44px 32px; box-sizing: border-box; background: var(--surface); box-shadow: var(--shadow); text-align: center; }
+.flash-card.single .flash-meaning { margin-top: 8px; padding-top: 18px; border-top: 2px dashed var(--line-strong); min-width: 50%; }
+.flash-card.single .flash-example { margin-top: 4px; }
+.flash-known { position: absolute; top: 18px; left: 18px; font-size: 13px; font-weight: 700; color: #0e7a53; background: var(--green-soft); padding: 3px 12px; border-radius: 999px; }
+@media (max-width: 720px) {
+  .flash-card.single { min-height: 300px; padding: 40px 18px 28px; gap: 8px; }
+}
+
+/* 2026-12-08: 홈 맨 아래 순위표 */
+.rank-panel { margin-top: 80px; padding: 30px 32px; border-radius: 28px; background: var(--surface); box-shadow: var(--shadow-soft); }
+.rank-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.rank-head h2 { margin: 0; font-size: 26px; letter-spacing: -0.03em; }
+.rank-head p, .rank-note { margin: 0; color: var(--soft); font-size: 14px; }
+.rank-note { margin-top: 12px; }
+.rank-list { list-style: none; margin: 20px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.rank-row { display: grid; grid-template-columns: 48px minmax(0, 1.4fr) repeat(3, minmax(0, 1fr)) auto; align-items: center; gap: 14px; padding: 12px 16px; border-radius: 18px; background: var(--bg); }
+.rank-row.me { background: var(--indigo-soft); }
+.rank-no { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 17px; background: #fff; border: 1.5px solid var(--text); }
+.rank-no.r1 { background: var(--lime); } .rank-no.r2 { background: var(--pink); } .rank-no.r3 { background: var(--orange); }
+.rank-who { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-width: 0; }
+.rank-who small { flex-basis: 100%; color: var(--soft); font-size: 12px; }
+.rank-stat { display: flex; flex-direction: column; font-size: 12px; color: var(--soft); }
+.rank-stat b { font-size: 18px; color: var(--text); }
+@media (max-width: 720px) {
+  .rank-panel { margin-top: 50px; padding: 20px 14px; border-radius: 22px; }
+  .rank-row { grid-template-columns: 40px minmax(0, 1fr) auto; gap: 8px 10px; }
+  .rank-no { width: 34px; height: 34px; font-size: 15px; }
+  .rank-stat { display: none; }
+  .rank-row { grid-template-columns: 40px minmax(0, 1fr) auto auto; }
+  .rank-stat.main { display: flex; text-align: right; }
+}
+
+/* 2026-12-08: 로그인 전 홈 '이렇게 공부해요' 세 칸 모두 테두리 */
+.guest-steps li { border-color: var(--lavender); }
+
+/* 2026-12-08: 프로필 꾸미기 — 아바타 색 */
+.avatar.av-lime { background: #c9f07a; } .avatar.av-pink { background: #ffb5d8; } .avatar.av-purple { background: #d2bcff; }
+.avatar.av-orange { background: #ffc98f; } .avatar.av-sky { background: #a8e4ff; } .avatar.av-yellow { background: #ffe27a; }
+.avatar { color: var(--text); }
+.avatar.huge { width: 88px; height: 88px; font-size: 34px; font-weight: 800; border: 2px solid var(--text); }
+.profile-bio { display: block; color: var(--indigo); }
+.profile-edit { display: flex; gap: 28px; align-items: flex-start; flex-wrap: wrap; }
+.profile-preview { flex: 0 0 180px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 22px 12px; border-radius: 22px; background: var(--bg); text-align: center; }
+.profile-preview b { font-size: 18px; margin-top: 6px; }
+.profile-preview small { color: var(--soft); font-size: 13px; overflow-wrap: anywhere; }
+.profile-fields { flex: 1 1 320px; min-width: 0; }
+.color-pick { border: none; margin: 0 0 14px; padding: 0; }
+.color-pick legend { font-weight: 700; font-size: 14px; margin-bottom: 8px; padding: 0; }
+.swatches { display: flex; gap: 10px; flex-wrap: wrap; }
+.swatch { position: relative; width: 40px; height: 40px; border-radius: 50%; cursor: pointer; border: 2px solid transparent; box-shadow: inset 0 0 0 1px rgba(30, 26, 36, .12); }
+.swatch.av-lime { background: #c9f07a; } .swatch.av-pink { background: #ffb5d8; } .swatch.av-purple { background: #d2bcff; }
+.swatch.av-orange { background: #ffc98f; } .swatch.av-sky { background: #a8e4ff; } .swatch.av-yellow { background: #ffe27a; }
+.swatch input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.swatch:has(input:checked) { border-color: var(--text); box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--text); }
+.swatch:has(input:focus-visible) { outline: 3px solid rgba(123, 69, 194, .55); outline-offset: 4px; }
+.rank-who { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.rank-who .avatar { flex: none; width: 36px; height: 36px; font-size: 15px; font-weight: 800; }
+.rank-name { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-width: 0; }
+.rank-name small { flex-basis: 100%; color: var(--soft); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 2026-12-08: 비밀번호 초기화 요청 */
+.count-badge { display: inline-grid; place-items: center; min-width: 20px; height: 20px; margin-left: 6px; padding: 0 6px; border-radius: 999px; background: var(--red); color: #fff; font-size: 12px; font-weight: 800; line-height: 1; vertical-align: middle; }
+.actions-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.reset-requests { margin: 4px 0 24px; padding: 20px 22px; border-radius: 22px; background: var(--red-soft); }
+.reset-requests h2 { margin: 0 0 4px; font-size: 19px; }
+.reset-requests ul { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.reset-requests li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border-radius: 14px; background: #fff; }
+.reset-requests li > span:first-child { flex: 1; min-width: 180px; }
+.reset-requests li small { display: block; color: var(--soft); font-size: 12px; }
+.reset-requests form { margin: 0; }
+.auth-title { margin: 0 0 6px; font-size: 24px; letter-spacing: -0.03em; }
+
+/* 2026-12-08: 관리 화면 상단바. 라일락 테마의 .topnav(크림) 규칙이 뒤에 있어 어두운 배경이 덮였고, 흰 글자가 안 보였다 */
+.topnav.admin-nav { background: var(--text); border-bottom-color: var(--text); }
+.admin-nav .logo { color: #fff; }
+.admin-nav .top-link { color: rgba(255, 255, 255, 0.78); }
+.admin-nav .top-link:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+.admin-nav .top-link.active, .admin-nav .top-link.active:hover { background: var(--lime); color: var(--text); }
+.admin-nav .button.ghost { color: #fff; border-color: rgba(255, 255, 255, 0.35); }
+.admin-nav .button.ghost:hover { background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.6); color: #fff; }
+.admin-who { color: rgba(255, 255, 255, 0.78); }
+.admin-badge { background: var(--lime); color: var(--text); }
+.code-box { margin: 14px 0; padding: 18px; border-radius: 18px; background: var(--indigo-soft); text-align: center; }
+.code-box p { margin: 0; font-size: 13px; font-weight: 700; color: var(--indigo); }
+.code-box strong { display: block; margin: 4px 0; font-size: 34px; letter-spacing: 0.18em; font-family: ui-monospace, "Consolas", monospace; }
+.code-box small { color: var(--soft); }
+.reset-steps { margin: 0 0 16px; padding-left: 20px; color: var(--soft); font-size: 14px; line-height: 1.6; }
+.approved-reset { border: 2px solid var(--green); }

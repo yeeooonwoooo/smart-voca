@@ -13,7 +13,7 @@
     <a class="logo" href="/admin/users" aria-label="스마트 보카 관리 화면">스마트보카<span class="admin-badge">관리</span></a>
     <nav class="topnav-menu" aria-label="관리 메뉴">
       {% for key, href, label, icon in admin_menu %}
-      <a class="top-link {{ 'active' if active == key else '' }}" href="{{ href }}" {{ 'aria-current=page' if active == key }}>{{ label }}</a>
+      <a class="top-link {{ 'active' if active == key else '' }}" href="{{ href }}" {{ 'aria-current=page' if active == key }}>{{ label }}{% if key == 'admin_users' and pending_reset_count %}<span class="count-badge" title="비밀번호 초기화 요청">{{ pending_reset_count }}</span>{% endif %}</a>
       {% endfor %}
     </nav>
     <div class="topnav-auth">

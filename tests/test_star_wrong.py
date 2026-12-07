@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 # 2026-12-07 - 스마트보카 - 별표 단어, 오답노트, 오답·별표 시험, 시험 고르기, 학습 며칠째, 상단바 메뉴 테스트
+# 2026-12-08 - 기출 단어장(배운 단어만, 오늘의 단어 탭), 순위표 메뉴 삭제 테스트 추가
 # 파일 위치: tests/test_star_wrong.py
 # 실행 방법: 프로젝트 루트에서 `python -m unittest discover -s tests -v`
 
@@ -11,6 +12,7 @@ import unittest
 from datetime import date
 from pathlib import Path
 
+from db import SCHEMA_VERSION
 from helpers import make_book, make_db
 from quiz_store import load_session
 from stats_store import learning_days
@@ -112,9 +114,23 @@ class StarAndWrongNoteTest(unittest.TestCase):
             conn.execute("PRAGMA user_version = 3")
         self.db.init()
         with sqlite3.connect(self.db.path) as conn:
-            self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 4)
+            self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], SCHEMA_VERSION)
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM users").fetchone()[0], 1)
         self.assertEqual(self.star("word001").status_code, 200)
+
+    def test_v4_database_gets_profile_columns(self) -> None:
+        # 2026-12-08: 프로필 열이 없는 v4 DB를 열면 열이 더해지고 기본값이 들어간다
+        with sqlite3.connect(self.db.path) as conn:
+            conn.execute("PRAGMA foreign_keys = OFF")
+            conn.executescript(
+                "CREATE TABLE users_old AS SELECT id, username, display_name, password_hash, role, is_public, created_at FROM users;"
+                " DROP TABLE users; ALTER TABLE users_old RENAME TO users; PRAGMA user_version = 4;"
+            )
+        self.db.init()
+        with sqlite3.connect(self.db.path) as conn:
+            columns = [row[1] for row in conn.execute("PRAGMA table_info(users)")]
+            self.assertTrue({"avatar_color", "avatar_text", "bio"} <= set(columns))
+            self.assertEqual(conn.execute("SELECT avatar_color, bio FROM users").fetchone(), ("lime", ""))
 
     # --- 별표 시험 ---
 
@@ -203,8 +219,39 @@ class StarAndWrongNoteTest(unittest.TestCase):
         for href, label in (("/today", "오늘의 단어"), ("/words", "기출 단어장"), ("/exam", "시험"), ("/wrong", "오답노트")):
             self.assertIn(f'href="{href}"', nav)
             self.assertIn(label, nav)
-        self.assertIn("기록 보기", nav)
+        self.assertIn("학습 현황", nav)
+        self.assertNotIn("기록 보기", nav)
         self.assertNotIn("학습하기", nav)
+
+    # --- 기출 단어장: 배운 단어만 ---
+
+    def test_words_page_shows_only_learned_words(self) -> None:
+        todays = [word["english"] for word in self.service.today_view(self.now)["words"]]
+        page = self.client.get("/words").get_data(as_text=True)
+        self.assertIn('배운 단어 <span class="count">30</span>', page)
+        self.assertEqual(page.count('class="star"'), 30)
+        self.assertIn("1일차", page)
+        not_learned = next(f"word{index:03d}" for index in range(110) if f"word{index:03d}" not in todays)
+        self.assertIn("0개 찾음", self.client.get(f"/words?q={not_learned}").get_data(as_text=True))
+        # 다음 날 단어를 받으면 배운 단어가 늘어난다 (복습으로 다시 나온 단어는 한 번만)
+        self.client.post("/today/study-done")
+        self.now = date(2026, 12, 2)
+        second = {word["english"] for word in self.service.today_view(self.now)["words"]}
+        learned = self.service.learned_words(self.now)
+        self.assertEqual(len(learned), len(set(todays) | second))
+        self.assertEqual(learned[0]["first_day"], "2026-12-02")  # 최근에 배운 단어 먼저
+
+    def test_words_today_tab_marks_known(self) -> None:
+        first = self.service.today_view(self.now)["words"][0]["english"]
+        self.client.post("/api/today/known", json={"english": first, "known": True})
+        page = self.client.get("/words?view=today").get_data(as_text=True)
+        self.assertIn(f'data-know="{first}" aria-pressed="true"', page)
+        self.assertEqual(page.count('aria-pressed="true" aria-label'), 1)
+        self.assertIn("카드로 외우기", page)
+
+    def test_ranking_removed_from_records_menu(self) -> None:
+        page = self.client.get("/").get_data(as_text=True)
+        self.assertNotIn('href="/ranking"', page)
 
     # --- 학습 며칠째 ---
 

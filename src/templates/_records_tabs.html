@@ -1,0 +1,6 @@
+{# 2026-12-08 - 학습 현황 묶음 탭: 상단바 '학습 현황' 하나로 들어와서 학습 현황·캘린더·시험 결과를 오간다 #}
+<nav class="tabs records-tabs" aria-label="학습 현황 보기">
+  <a href="/stats" class="{{ 'active' if active == 'stats' }}" {{ 'aria-current=page' if active == 'stats' }}>학습 현황</a>
+  <a href="/calendar" class="{{ 'active' if active == 'calendar' }}" {{ 'aria-current=page' if active == 'calendar' }}>캘린더</a>
+  <a href="/results" class="{{ 'active' if active == 'results' }}" {{ 'aria-current=page' if active == 'results' }}>시험 결과</a>
+</nav>

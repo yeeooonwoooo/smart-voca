@@ -5,13 +5,9 @@
 
 <div class="doc-icon" aria-hidden="true"><svg><use href="#i-check"/></svg></div>
 <h1 class="doc-title">시험 결과</h1>
-<p class="doc-sub">지금까지 끝까지 푼 일일·주간 시험을 모아 봐요.</p>
-
-<div class="callout">
-  <svg aria-hidden="true"><use href="#i-doc"/></svg>
-  <div class="grow"><strong>학습 보고서 PDF</strong><p>기간을 골라 공부 기록과 시험 점수를 한 파일로 받아요.</p></div>
-  <a class="button" href="/stats#report">보고서 만들기</a>
-</div>
+<p class="doc-sub">지금까지 끝까지 푼 시험을 모아 봐요.</p>
+{% include "_records_tabs.html" %}
+{# 2026-12-08: PDF 보고서 안내는 학습 현황 화면 하나로 합쳤다 #}
 
 <h2 class="section">유형별 정답률</h2>
 {% if type_stats | sum(attribute='total') %}
